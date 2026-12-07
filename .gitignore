@@ -6,9 +6,21 @@ local-files/
 astroshop/*.yaml
 astroshop/*.json
 !astroshop/primary-tags-notebook.json
+astroshop/*/*.yaml
+astroshop/*/*.json
+astroshop/*/.env
 
 # Claude Code local settings
 .claude/
 
 # macOS
 .DS_Store
+
+# Generated Falcon values
+astroshop/*/*/*.yaml
+
+# Dynatrace
+dynakube.yaml
+
+# CrowdStrike pull script (downloaded, not committed)
+astroshop/*/*/falcon-container-sensor-pull.sh
