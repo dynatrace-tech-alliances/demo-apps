@@ -1,0 +1,55 @@
+# Values for the falcon-platform chart (1.5.1) on the Astroshop AKS cluster.
+# Images come straight from registry.crowdstrike.com (no ACR). The registry login is NOT in
+# this file: README step 4 passes it at install time with
+#   --set-string global.containerRegistry.configJSON="$FALCON_PULL_TOKEN"
+# and each component's chart builds its own pull secret from it.
+# Image tags are required: the chart defaults to "latest", which does not exist in the registry.
+# Placeholders are substituted by the sed command in README step 4.
+createComponentNamespaces: false
+
+global:
+  falconSecret:
+    enabled: true
+    secretName: falcon-credentials
+
+falcon-sensor:
+  enabled: true
+  namespaceOverride: falcon-system
+  node:
+    enabled: true
+    backend: bpf
+    image:
+      repository: registry.crowdstrike.com/falcon-sensor/release/falcon-sensor
+      tag: "SENSOR_TAG_PLACEHOLDER"
+      pullPolicy: IfNotPresent
+    daemonset:
+      # Illustrative; size for your nodes. The chart schema only accepts certain CPU limit
+      # strings (250m, 750m, 1000m, ...). The CrowdStrike page's 500m is rejected.
+      resources:
+        requests:
+          cpu: 250m
+          memory: 500Mi
+        limits:
+          cpu: 750m
+          memory: 1Gi
+  falcon:
+    trace: none
+
+falcon-kac:
+  enabled: true
+  namespaceOverride: falcon-kac
+  image:
+    repository: registry.crowdstrike.com/falcon-kac/release/falcon-kac
+    tag: "KAC_TAG_PLACEHOLDER"
+    pullPolicy: IfNotPresent
+
+falcon-image-analyzer:
+  enabled: true
+  namespaceOverride: falcon-image-analyzer
+  deployment:
+    enabled: true
+  image:
+    repository: registry.crowdstrike.com/falcon-imageanalyzer/release/falcon-imageanalyzer
+    tag: "IAR_TAG_PLACEHOLDER"
+  # crowdstrikeConfig.clusterName and agentRegion are left at their defaults: on AKS the
+  # cluster name is auto-discovered and the region is "autodiscovery".
