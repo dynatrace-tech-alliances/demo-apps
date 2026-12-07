@@ -1,0 +1,24 @@
+# Public Azure Standard Load Balancer (HTTP, layer 4) in front of frontend-proxy.
+# Public port 80 forwards to the proxy's port 8080. The chart's own frontend-proxy Service stays
+# ClusterIP on 8080 for in-cluster traffic (the load generator calls http://frontend-proxy:8080).
+# Port 80 is used because some VPN gateways reset connections to non-standard ports such as 8080.
+# Placeholders are substituted by the sed command in README.md.
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-proxy-public
+  namespace: otel-demo
+  annotations:
+    # Gives the public IP the name <label>.<region>.cloudapp.azure.com
+    service.beta.kubernetes.io/azure-dns-label-name: DNS_LABEL_PLACEHOLDER
+    # Azure allows inbound traffic only from these source CIDRs (comma-separated)
+    service.beta.kubernetes.io/azure-allowed-ip-ranges: "ALLOWED_CIDRS_PLACEHOLDER"
+spec:
+  type: LoadBalancer
+  selector:
+    opentelemetry.io/name: frontend-proxy
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP
