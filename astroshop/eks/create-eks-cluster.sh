@@ -1,7 +1,8 @@
-# Load the .env file
-set -a
-source .env
-set +a
+#!/usr/bin/env bash
+# Create the EKS cluster for Astroshop. Run from the astroshop/eks directory (reads ./.env).
+
+# Load .env and check the values this script needs
+source ./check-env.sh AWS_REGION CLUSTER_NAME NODEGROUP_NAME || exit 1
 
 # Generate config and pipe directly to eksctl
 eksctl create cluster -f - <<EOF
