@@ -1,0 +1,70 @@
+{
+  "schemaId": "builtin:davis.anomaly-detectors",
+  "scope": "tenant",
+  "value": {
+    "title": "shop-api failed checkouts (demo)",
+    "description": "Security demo: opens a problem when shop-api failures exceed 30 per minute for 2 of 3 minutes.",
+    "enabled": true,
+    "source": "Davis Anomaly Detection",
+    "analyzer": {
+      "name": "dt.statistics.ui.anomaly_detection.StaticThresholdAnomalyDetectionAnalyzer",
+      "input": [
+        {
+          "key": "query",
+          "value": "timeseries fail = sum(dt.service.request.failure_count), by: {dt.smartscape.service, dt.service.name}, filter: dt.service.name == \"shop-api\", interval: 1m"
+        },
+        {
+          "key": "threshold",
+          "value": "30"
+        },
+        {
+          "key": "alertCondition",
+          "value": "ABOVE"
+        },
+        {
+          "key": "alertOnMissingData",
+          "value": "false"
+        },
+        {
+          "key": "violatingSamples",
+          "value": "2"
+        },
+        {
+          "key": "slidingWindow",
+          "value": "3"
+        },
+        {
+          "key": "dealertingSamples",
+          "value": "3"
+        }
+      ]
+    },
+    "eventTemplate": {
+      "properties": [
+        {
+          "key": "dt.source_entity",
+          "value": "{dims:dt.smartscape.service}"
+        },
+        {
+          "key": "event.type",
+          "value": "ERROR_EVENT"
+        },
+        {
+          "key": "event.name",
+          "value": "Failed checkouts on {dims:dt.service.name}"
+        },
+        {
+          "key": "event.description",
+          "value": "shop-api is failing more than {threshold} requests per minute (demo detector)."
+        },
+        {
+          "key": "dt.alert_group",
+          "value": "security-demo"
+        }
+      ]
+    },
+    "executionSettings": {
+      "actor": "__SERVICE_USER_ID__"
+    }
+  }
+}

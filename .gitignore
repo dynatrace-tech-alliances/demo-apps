@@ -24,3 +24,9 @@ dynakube.yaml
 
 # CrowdStrike pull script (downloaded, not committed)
 astroshop/*/*/falcon-container-sensor-pull.sh
+
+# Local-only packaged skill
+crowdstrike-shop-demo/dynatrace-skills/security-ops-triage.zip
+
+# Local MCP config (see crowdstrike-shop-demo/SETUP.md)
+.mcp.json

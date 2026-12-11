@@ -1,0 +1,361 @@
+{
+ "sections": {
+  "section-overview": {
+   "title": "1. How much and how bad",
+   "order": 0,
+   "collapsed": false,
+   "widgetIds": [
+    "note-purpose",
+    "k-total",
+    "k-high",
+    "k-hosts",
+    "k-blocked",
+    "trend",
+    "disp"
+   ],
+   "description": "Counts and trends for the selected time window and host. Use the filters at the top to narrow them."
+  },
+  "section-who": {
+   "title": "2. Which hosts, techniques and processes",
+   "order": 1,
+   "collapsed": false,
+   "widgetIds": [
+    "byhost",
+    "byname",
+    "heat",
+    "latest",
+    "procs"
+   ],
+   "description": "Drill down: which hosts, which techniques, and exactly what ran."
+  },
+  "section-shop": {
+   "title": "3. Shop demo scenarios",
+   "order": 2,
+   "collapsed": false,
+   "widgetIds": [
+    "drift",
+    "drifttrend",
+    "rules"
+   ],
+   "description": "Shop demo scenarios: container drift from /tmp and the correlation rule alerts it raises."
+  }
+ },
+ "name": "Shop Demo - CrowdStrike Falcon Detections Review",
+ "updateFrequency": "never",
+ "timeSelector": {},
+ "sharedTimeInterval": {
+  "enabled": true,
+  "isLive": false,
+  "start": "1h"
+ },
+ "widgets": {
+  "k-total": {
+   "x": 0,
+   "y": 2,
+   "width": 3,
+   "height": 3,
+   "title": "Alerts and detections",
+   "type": "query",
+   "visualization": "single-value",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| count(as=Detections)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {
+    "font-size": "large"
+   },
+   "description": "All Falcon endpoint detections plus correlation rule alerts in the time window. Start here: a jump after a demo run confirms Falcon saw it."
+  },
+  "k-high": {
+   "x": 3,
+   "y": 2,
+   "width": 3,
+   "height": 3,
+   "title": "High / Critical",
+   "type": "query",
+   "visualization": "single-value",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| in(field=SeverityName, values=[High, Critical])\n| count(as=High_Critical)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {},
+   "description": "Alerts rated High or Critical. These are the ones a SOC analyst would triage first. Compare with the total to see how much is noise."
+  },
+  "k-hosts": {
+   "x": 6,
+   "y": 2,
+   "width": 3,
+   "height": 3,
+   "title": "Hosts with activity",
+   "type": "query",
+   "visualization": "single-value",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| count(Host, distinct=true, as=Hosts)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {},
+   "description": "Number of distinct hosts with at least one alert. One host means the activity is contained to one node; several suggests it is spreading."
+  },
+  "k-blocked": {
+   "x": 9,
+   "y": 2,
+   "width": 3,
+   "height": 3,
+   "title": "Blocked / prevented",
+   "type": "query",
+   "visualization": "single-value",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| PatternDispositionDescription=/^Prevention/\n| count(as=Blocked)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {},
+   "description": "Detections where Falcon actually stopped the process. Zero does not mean safe; see the chart on the right for why."
+  },
+  "trend": {
+   "x": 0,
+   "y": 5,
+   "width": 8,
+   "height": 5,
+   "title": "Over time by severity (endpoint + rule alerts)",
+   "type": "query",
+   "visualization": "time-chart",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| timeChart(SeverityName, function=count(), span=auto)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {
+    "series": {}
+   },
+   "description": "When alerts happened, split by severity. Use it to line up a spike with a demo run or with a Dynatrace problem on the same pod."
+  },
+  "disp": {
+   "x": 8,
+   "y": 5,
+   "width": 4,
+   "height": 5,
+   "title": "Was it blocked? (Falcon outcome)",
+   "type": "query",
+   "visualization": "bar-chart",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| case {\n    PatternDispositionDescription=/^Prevention/ | Outcome:=\"Blocked\";\n    PatternDispositionDescription=/would have been/ | Outcome:=\"Not blocked (prevention policy off)\";\n    * | Outcome:=\"Not blocked (detect only)\";\n  }\n| groupBy(Outcome, function=count(as=Alerts))",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {},
+   "description": "Did Falcon stop it? 'Prevention policy off' means Falcon would have killed it but blocking is disabled on that host; 'detect only' means no block action exists."
+  },
+  "byhost": {
+   "x": 0,
+   "y": 0,
+   "width": 4,
+   "height": 5,
+   "title": "Alerts by host",
+   "type": "query",
+   "visualization": "bar-chart",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| groupBy([Host, SeverityName], function=count(as=Alerts))\n| sort(Alerts, order=desc, limit=20)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {},
+   "description": "Which hosts raised the most alerts, by severity. Use it to pick the host to filter on above and investigate."
+  },
+  "byname": {
+   "x": 4,
+   "y": 0,
+   "width": 4,
+   "height": 5,
+   "title": "Top detection and rule names",
+   "type": "query",
+   "visualization": "bar-chart",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| groupBy(Name, function=count(as=Alerts))\n| sort(Alerts, order=desc, limit=10)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {},
+   "description": "The most frequent detection and rule names. Shows what kind of behavior Falcon saw, such as miner, reverse shell or container drift."
+  },
+  "heat": {
+   "x": 8,
+   "y": 0,
+   "width": 4,
+   "height": 5,
+   "title": "Tactics and techniques",
+   "type": "query",
+   "visualization": "heat-map",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| Tactic=*\n| groupBy([Tactic, Technique], function=count(as=Detections), limit=15)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {
+    "colorPalette": "monoMagenta"
+   },
+   "description": "MITRE ATT&CK tactic against technique. Dark cells are the most common. Use it to tell the story of what the attacker was trying to do. Rule alerts without a MITRE tactic (such as the Container drift rule) are not included here."
+  },
+  "latest": {
+   "x": 0,
+   "y": 5,
+   "width": 12,
+   "height": 7,
+   "title": "Latest alerts and detections",
+   "type": "query",
+   "visualization": "table-view",
+   "queryString": "#repo=detections (#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | Host:=Hostname\n      | Kind:=\"Detection (endpoint)\" ;\n    *\n      | Host:=HostNames[0]\n      | Kind:=\"Alert (correlation rule)\"\n      | Name:=RuleName\n      | Tactic:=MitreAttack[0].Tactic\n      | Technique:=MitreAttack[0].Technique\n      | PatternDispositionDescription:=\"Detection, standard detection (rule alert)\" ;\n  }\n| case {\n    SeverityName=* ;\n    Severity=90 | SeverityName:=\"Critical\" ;\n    Severity=70 | SeverityName:=\"High\" ;\n    Severity=50 | SeverityName:=\"Medium\" ;\n    Severity=30 | SeverityName:=\"Low\" ;\n    * | SeverityName:=\"Informational\" ;\n  }\n| Host=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| regex(\"^(?<Base>https://[^/]+)\", field=FalconHostLink)\n| case {\n    #event_simpleName=Event_EppDetectionSummaryEvent\n      | DetailLink:=format(\"%s/unified-detections/%s/Process%%20tree\", field=[Base, CompositeId]) ;\n    * | DetailLink:=FalconHostLink ;\n  }\n| formatTime(\"%Y-%m-%d %H:%M:%S\", field=@timestamp, as=Time, timezone=UTC)\n| Severity:=SeverityName\n| select([Time, Host, Kind, Severity, Name, Tactic, Technique, PatternDispositionDescription, FileName, CommandLine, DetailLink])\n| sort(Time, order=desc, limit=100)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {
+    "row-numbers-enabled": false,
+    "cell-overflow": "wrap-text",
+    "column-overflow": "truncate",
+    "configured-columns": {}
+   },
+   "description": "Newest first. Kind says whether it is an endpoint detection (Falcon sensor) or an alert from a correlation rule. Click a row and choose Open in Falcon to see its process tree (DetailLink is the same URL).",
+   "interactions": [
+    {
+     "name": "Open in Falcon",
+     "titleTemplate": "Open in Falcon: {{ fields.Name }}",
+     "urlTemplate": "{{ fields.DetailLink }}",
+     "urlEncodeArgs": false,
+     "openInNewTab": true,
+     "type": "customlink"
+    }
+   ]
+  },
+  "procs": {
+   "x": 0,
+   "y": 12,
+   "width": 12,
+   "height": 6,
+   "title": "Process tree: what ran and from where (endpoint detections)",
+   "type": "query",
+   "visualization": "table-view",
+   "queryString": "// Falcon endpoint detections (raw detection summary events)\n#repo=detections #event_simpleName=Event_EppDetectionSummaryEvent\n| Hostname=?host\n| SeverityName=?severity\n| PatternDispositionDescription=?disposition\n| Host:=Hostname\n| Detection:=Name\n| groupBy([Host, Detection, FileName, ParentImageFileName, CommandLine], function=[count(as=Detections), max(@timestamp, as=Last)])\n| formatTime(\"%Y-%m-%d %H:%M:%S\", field=Last, as=Last, timezone=UTC)\n| sort(Detections, order=desc, limit=50)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {
+    "row-numbers-enabled": false,
+    "cell-overflow": "wrap-text",
+    "column-overflow": "truncate",
+    "configured-columns": {}
+   },
+   "description": "What actually ran: the file, its parent and the full command line, with a count. Use it to explain the activity in plain words. Endpoint detections only."
+  },
+  "drift": {
+   "x": 0,
+   "y": 0,
+   "width": 6,
+   "height": 6,
+   "title": "Container drift: files run from /tmp (raw sensor events)",
+   "type": "query",
+   "visualization": "table-view",
+   "queryString": "#event_simpleName=RecentlyModifiedFileExecutedInContainer\n| ComputerName=?host\n| FilePath=/tmp/*\n| groupBy([ComputerName, PodId, FileName, CommandLine], function=[count(as=Executions), max(@timestamp, as=Last)])\n| formatTime(\"%Y-%m-%d %H:%M:%S\", field=Last, as=Last, timezone=UTC)\n| sort(Last, order=desc, limit=50)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {
+    "row-numbers-enabled": false,
+    "cell-overflow": "wrap-text",
+    "column-overflow": "truncate",
+    "configured-columns": {}
+   },
+   "description": "Raw sensor events: files created and then run from /tmp inside a container. This is what the container drift rule reads. PodId matches k8s.pod.uid in Dynatrace."
+  },
+  "drifttrend": {
+   "x": 6,
+   "y": 0,
+   "width": 6,
+   "height": 6,
+   "title": "Container drift events over time",
+   "type": "query",
+   "visualization": "time-chart",
+   "queryString": "#event_simpleName=RecentlyModifiedFileExecutedInContainer\n| ComputerName=?host\n| FilePath=/tmp/*\n| timeChart(ComputerName, function=count(), span=auto)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {},
+   "description": "Drift events over time per node. A burst is a demo run (for example outage replaces pods repeatedly). Raw events, not alerts."
+  },
+  "rules": {
+   "x": 0,
+   "y": 6,
+   "width": 12,
+   "height": 6,
+   "title": "Correlation rule alerts (Container drift rule, others)",
+   "type": "query",
+   "visualization": "table-view",
+   "queryString": "#repo=detections #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent\n| HostNames[0]=?host\n| DetailLink:=FalconHostLink\n| Rule:=RuleName\n| Host:=HostNames[0]\n| SourceIP:=SourceIPs[0]\n| User:=UserNames[0]\n| Risk:=RiskScore\n| case {\n    Severity=90 | Severity:=\"Critical\" ;\n    Severity=70 | Severity:=\"High\" ;\n    Severity=50 | Severity:=\"Medium\" ;\n    Severity=30 | Severity:=\"Low\" ;\n    * | Severity:=\"Informational\" ;\n  }\n| formatTime(\"%Y-%m-%d %H:%M:%S\", field=@timestamp, as=Time, timezone=UTC)\n| table([Time, Rule, Severity, Host, SourceIP, User, Risk, DetailLink], limit=100, sortby=Time, order=desc)",
+   "start": "1d",
+   "end": "now",
+   "isLive": false,
+   "options": {
+    "row-numbers-enabled": false,
+    "cell-overflow": "wrap-text",
+    "column-overflow": "truncate",
+    "configured-columns": {}
+   },
+   "description": "Alerts raised by your Next-Gen SIEM correlation rules, for example the Medium Container drift rule. If this is empty after a run, check the rule is active and scoped to the node. Click a row and choose Open in Falcon for the alert detail.",
+   "interactions": [
+    {
+     "name": "Open in Falcon",
+     "titleTemplate": "Open in Falcon: {{ fields.Rule }}",
+     "urlTemplate": "{{ fields.DetailLink }}",
+     "urlEncodeArgs": false,
+     "openInNewTab": true,
+     "type": "customlink"
+    }
+   ]
+  },
+  "note-purpose": {
+   "x": 0,
+   "y": 0,
+   "width": 12,
+   "height": 2,
+   "type": "note",
+   "title": "Purpose",
+   "text": "Review what Falcon detected for each shop demo scenario. Beyond what the Dynatrace extension ingests (High endpoint detections), this adds the Medium rule alerts, the container drift events and the full process detail."
+  }
+ },
+ "parameters": {
+  "host": {
+   "label": "Host (wildcards ok, e.g. aks-nodepool1-14451415-vmss*)",
+   "type": "query",
+   "order": 0,
+   "width": 4,
+   "query": "(#event_simpleName=Event_EppDetectionSummaryEvent or #event_simpleName=Event_CorrelationRuleDetectionSummaryEvent or #event_simpleName=RecentlyModifiedFileExecutedInContainer)\n| coalesce([Hostname, ComputerName, HostNames[0]], as=HostFilter)\n| HostFilter=*\n| top(HostFilter, limit=100)\n| sort(HostFilter, order=asc, limit=100)",
+   "valueField": "HostFilter",
+   "labelField": "HostFilter",
+   "timeInterval": "1d",
+   "useDashboardTimeIfSet": true,
+   "defaultValue": "aks-nodepool1-14451415-vmss*"
+  },
+  "severity": {
+   "label": "Severity",
+   "type": "list",
+   "values": {
+    "*": "All",
+    "Critical": "Critical",
+    "High": "High",
+    "Medium": "Medium",
+    "Low": "Low",
+    "Informational": "Informational"
+   },
+   "defaultValue": "*",
+   "width": 4,
+   "order": 1
+  },
+  "disposition": {
+   "label": "Disposition",
+   "type": "list",
+   "values": {
+    "*": "All",
+    "Prevention*": "Prevented (process killed)",
+    "*standard*": "Detect only",
+    "*would*": "Would prevent (policy off)"
+   },
+   "defaultValue": "*",
+   "width": 4,
+   "order": 2
+  }
+ },
+ "$schema": "https://schemas.humio.com/dashboard/v0.24.0"
+}

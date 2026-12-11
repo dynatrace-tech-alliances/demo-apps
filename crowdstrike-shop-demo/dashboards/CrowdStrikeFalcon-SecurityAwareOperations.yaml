@@ -1,0 +1,1151 @@
+name: 'CrowdStrike Falcon: Security-Aware Operations v2'
+type: dashboard
+content:
+  version: 22
+  variables:
+    - version: 3
+      key: Cluster
+      name: K8s cluster
+      type: query
+      visible: true
+      editable: true
+      multiple: true
+      defaultValue:
+        - 3420b2ac-f1cf-4b24-b62d-61ba1ba8ed05*
+      input: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | fieldsAdd node = lower(host.name)
+        | dedup node
+        | lookup [smartscapeNodes "K8S_NODE" | fields kn = lower(k8s.node.name), cl = k8s.cluster.name], sourceField:node, lookupField:kn, prefix:"n_"
+        | fieldsAdd cluster = coalesce(n_cl, "(not in a cluster)")
+        | dedup cluster
+        | sort cluster asc
+        | fields cluster
+    - version: 3
+      key: Node
+      name: Host or node
+      type: query
+      visible: true
+      editable: true
+      multiple: true
+      defaultValue:
+        - 3420b2ac-f1cf-4b24-b62d-61ba1ba8ed05*
+      input: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | fieldsAdd node = lower(host.name)
+        | dedup node
+        | lookup [smartscapeNodes "K8S_NODE" | fields kn = lower(k8s.node.name), cl = k8s.cluster.name], sourceField:node, lookupField:kn, prefix:"n_"
+        | fieldsAdd cluster = coalesce(n_cl, "(not in a cluster)")
+        | filter in(cluster, array($Cluster))
+        | sort node asc
+        | fields node
+    - version: 3
+      key: RiskLevel
+      name: Detection risk
+      type: query
+      visible: true
+      editable: true
+      input: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | summarize rawValues = arrayRemoveNulls(arraySort(collectDistinct(dt.security.risk.level)))
+        | fields values = if(arraySize(rawValues) > 0, rawValues, else: "None")
+      multiple: true
+      defaultValue:
+        - 3420b2ac-f1cf-4b24-b62d-61ba1ba8ed05*
+    - version: 3
+      key: CorrelationWindow
+      name: Lookback window
+      type: csv
+      visible: true
+      editable: true
+      multiple: false
+      input: Whole timeframe,1 hour,6 hours,24 hours
+      defaultValue: 6 hours
+    - version: 3
+      key: LogAnchor
+      name: Detection to investigate
+      type: query
+      visible: true
+      editable: true
+      multiple: false
+      input: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | parse event.original_content, "LD '\"container_id\": \"' ALNUM:container_id"
+        | fieldsAdd hkey = lower(host.name)
+        | lookup [smartscapeNodes "CONTAINER" | fields container.id, ce = id, pod = k8s.pod.name], sourceField:container_id, lookupField:container.id, prefix:"c_"
+        | lookup [smartscapeNodes "HOST" | fields hkey = lower(name), he = id], sourceField:hkey, lookupField:hkey, prefix:"h_"
+        | fieldsAdd anchorId = coalesce(toString(c_ce), toString(h_he)), label = coalesce(c_pod, host.name)
+        | filter isNotNull(anchorId)
+        | fieldsAdd t = toTimestamp(finding.time.created), riskOrder = if(dt.security.risk.level == "CRITICAL", 1, else: 2)
+        | sort t desc
+        | dedup rule.name, anchorId
+        | fieldsAdd value = concat(dt.security.risk.level, " | ", formatTimestamp(t, format:"yyyy-MM-dd'T'HH:mm:ss'Z'", timezone:"UTC"), " | ", rule.name, " | ", label, " (", anchorId, ")")
+        | sort riskOrder asc, t desc
+        | limit 200
+        | fields value
+  tiles:
+    header:
+      type: markdown
+      content: |-
+        # CrowdStrike Falcon: Security-Aware Operations
+        Is a security event behind this outage, and what else runs on that node? Falcon detections next to Davis problems and the topology of the same host or Kubernetes node. Narrow the view with K8s cluster, Host or node and Detection risk.
+    k_det:
+      type: data
+      title: Falcon detections
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | summarize Detections = count()
+      visualization: singleValue
+      visualizationSettings:
+        autoSelectVisualization: false
+        singleValue:
+          label: Falcon detections
+          recordField: Detections
+          trend:
+            isVisible: false
+        coloring:
+          colorRules:
+            - colorMode: custom-color
+              comparator: '>'
+              customColor: '#CD3741'
+              field: Detections
+              value: 0
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    k_crit:
+      type: data
+      title: Critical detections
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter dt.security.risk.level == "CRITICAL" and in(dt.security.risk.level, array($RiskLevel))
+        | summarize Critical = count()
+      visualization: singleValue
+      visualizationSettings:
+        autoSelectVisualization: false
+        singleValue:
+          label: Critical detections
+          recordField: Critical
+          trend:
+            isVisible: false
+        coloring:
+          colorRules:
+            - colorMode: custom-color
+              comparator: '>'
+              customColor: '#AE132D'
+              field: Critical
+              value: 0
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    k_hosts:
+      type: data
+      title: Falcon-flagged hosts
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | summarize n = count(), by:{hkey = lower(host.name)}
+        | lookup [smartscapeNodes "HOST" | fields nm = lower(name), ok = true | append [smartscapeNodes "K8S_NODE" | fields nm = lower(k8s.node.name), ok = true]], sourceField:hkey, lookupField:nm
+        | summarize Hosts = countIf(isNotNull(lookup.ok))
+      visualization: singleValue
+      visualizationSettings:
+        autoSelectVisualization: false
+        singleValue:
+          label: Falcon-flagged hosts
+          recordField: Hosts
+          trend:
+            isVisible: false
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    k_svc:
+      type: data
+      title: Services on flagged hosts
+      query: |-
+        smartscapeEdges "runs_on"
+            | filter source_type == "SERVICE" and target_type == "HOST"
+            | fields svcId = toString(source_id), tid = toString(target_id)
+            | lookup [smartscapeNodes "HOST" | fields tid = toString(id), nodeName = lower(name)], sourceField:tid, lookupField:tid, fields:{nodeName}
+            | fields svcId, nodeName
+            | append [
+                smartscapeEdges "runs_on" | filter source_type == "SERVICE"
+                | fields svcId = toString(source_id), mid = toString(target_id)
+                | join [smartscapeEdges "runs_on" | filter target_type == "K8S_NODE" | fields rmid = toString(source_id), nid = toString(target_id)], on:{left[mid] == right[rmid]}, fields:{nid}
+                | lookup [smartscapeNodes "K8S_NODE" | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                | fields svcId, nodeName
+              ]
+            | dedup svcId, nodeName
+        | join [
+            fetch security.events, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+            | filter in(lower(host.name), array($Node))
+            | filter in(dt.security.risk.level, array($RiskLevel))
+            | summarize n = count(), by:{dhost = lower(host.name)}
+          ], on:{left[nodeName] == right[dhost]}, fields:{n}
+        | summarize Services = countDistinct(svcId)
+      visualization: singleValue
+      visualizationSettings:
+        autoSelectVisualization: false
+        singleValue:
+          label: Services on flagged hosts
+          recordField: Services
+          trend:
+            isVisible: false
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    h_det:
+      type: markdown
+      content: '### Detections'
+    risk:
+      type: data
+      title: Detections by risk level
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | summarize Detections = count(), by:{Risk = dt.security.risk.level}
+        | sort Detections desc
+      visualization: donutChart
+      visualizationSettings:
+        autoSelectVisualization: false
+        chartSettings:
+          truncationMode: middle
+          circleChartSettings:
+            groupingThresholdValue: 5
+            showTotalValue: true
+        coloring:
+          colorRules:
+            - field: DT.name
+              comparator: = *value*
+              type: string
+              value: ""
+              colorMode: color-palette
+              colorPalette: security-risk-level
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    tactic:
+      type: data
+      title: MITRE ATT&CK tactics
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | expand Tactic = threat.attack.tactic.names
+        | summarize Critical = countIf(dt.security.risk.level == "CRITICAL"), High = countIf(dt.security.risk.level == "HIGH"), Medium = countIf(dt.security.risk.level == "MEDIUM"), Low = countIf(dt.security.risk.level == "LOW"), None = countIf(dt.security.risk.level == "NONE"), Total = count(), by:{Tactic}
+        | sort Total desc
+        | limit 10
+        | fieldsRemove Total
+      visualization: categoricalBarChart
+      visualizationSettings:
+        autoSelectVisualization: false
+        chartSettings:
+          categoricalBarChartSettings:
+            categoryAxis:
+              - Tactic
+            categoryAxisLabel: Tactic
+            valueAxis:
+              - Critical
+              - High
+              - Medium
+              - Low
+              - None
+            valueAxisLabel: Detections
+        coloring:
+          colorRules:
+            - field: DT.name
+              comparator: = *value*
+              type: string
+              value: ""
+              colorMode: color-palette
+              colorPalette: security-risk-level
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    rule:
+      type: data
+      title: Top detection rules
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | summarize Critical = countIf(dt.security.risk.level == "CRITICAL"), High = countIf(dt.security.risk.level == "HIGH"), Medium = countIf(dt.security.risk.level == "MEDIUM"), Low = countIf(dt.security.risk.level == "LOW"), None = countIf(dt.security.risk.level == "NONE"), Total = count(), by:{Rule = rule.name}
+        | sort Total desc
+        | limit 12
+        | fieldsRemove Total
+      visualization: categoricalBarChart
+      visualizationSettings:
+        autoSelectVisualization: false
+        chartSettings:
+          categoricalBarChartSettings:
+            categoryAxis:
+              - Rule
+            categoryAxisLabel: Rule
+            valueAxis:
+              - Critical
+              - High
+              - Medium
+              - Low
+              - None
+            valueAxisLabel: Detections
+        coloring:
+          colorRules:
+            - field: DT.name
+              comparator: = *value*
+              type: string
+              value: ""
+              colorMode: color-palette
+              colorPalette: security-risk-level
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    detail:
+      type: data
+      title: Detections (top 50, critical first)
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | parse event.original_content, "LD '\"container_id\": \"' ALNUM:container_id"
+        | fieldsAdd riskOrder = if(dt.security.risk.level == "CRITICAL", 1, else: 2)
+        | sort riskOrder asc, finding.time.created desc
+        | limit 50
+        | lookup [smartscapeNodes "CONTAINER" | fields container.id, ns = k8s.namespace.name, wl = k8s.workload.name, pod = k8s.pod.name], sourceField:container_id, lookupField:container.id, prefix:"c_"
+        | fieldsAdd isC = isNotNull(container_id)
+        | fields `Detection time` = toTimestamp(finding.time.created), Risk = dt.security.risk.level, Falcon = concat("[Open in Falcon](", finding.url, ")"), Finding = finding.title, Rule = rule.name,
+            `MITRE tactic` = arrayFirst(threat.attack.tactic.names), `MITRE technique` = arrayFirst(threat.attack.technique.names),
+            Host = host.name, Namespace = if(isC, coalesce(c_ns, "(not found)"), else: "(host)"), Workload = if(isC, coalesce(c_wl, "(not found)"), else: "(host)"), Pod = if(isC, coalesce(c_pod, "(not found)"), else: "(host)"),
+            Process = process.executable.name, `Parent process` = process.parent.executable.name
+      visualization: table
+      visualizationSettings:
+        autoSelectVisualization: false
+        coloring:
+          colorRules:
+            - colorMode: custom-color
+              comparator: =
+              customColor: '#AE132D'
+              field: Risk
+              value: CRITICAL
+            - colorMode: custom-color
+              comparator: =
+              customColor: '#CD3741'
+              field: Risk
+              value: HIGH
+        table:
+          columnTypeOverrides:
+            - fields:
+                - Falcon
+              id: 1
+              value: markdown
+          columnWidths:
+            '["Finding"]': 419
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    h_prob:
+      type: markdown
+      content: |-
+        ### Hosts and problems
+        Requires the host or node to be monitored in Dynatrace.
+    flagged:
+      type: data
+      title: Total detections by host
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | summarize Detections = count(), by:{Host = lower(host.name)}
+        | sort Detections desc
+        | limit 20
+      visualization: honeycomb
+      visualizationSettings:
+        autoSelectVisualization: false
+        honeycomb:
+          dataMappings:
+            value: Detections
+          displayedFields:
+            - Host
+          legend:
+            position: right
+          truncationMode: middle
+          labels:
+            showLabels: true
+        coloring:
+          colorRules:
+            - colorMode: color-palette
+              colorPalette: red
+              field: Detections
+              type: string
+              comparator: = *value*
+              value: ""
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    timeline:
+      type: data
+      title: Total detections and problems per hour
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+        | filter in(dt.security.risk.level, array($RiskLevel))
+        | fields t = toTimestamp(finding.time.created), Series = concat("Falcon detections: ", lower(dt.security.risk.level))
+        | append [
+            fetch dt.davis.problems
+            | dedup event.id, sort:{timestamp desc}
+            | expand eid = smartscape.affected_entity.ids
+            | fieldsAdd eid = toString(eid)
+            | join [
+                smartscapeNodes "HOST" | fields meid = toString(id), nodeName = lower(name)
+                    | append [smartscapeNodes "K8S_NODE" | fields meid = toString(id), nodeName = lower(k8s.node.name)]
+                    | append [
+                        smartscapeEdges "runs_on"
+                    | filter source_type == "SERVICE" and target_type == "HOST"
+                    | fields svcId = toString(source_id), tid = toString(target_id)
+                    | lookup [smartscapeNodes "HOST" | fields tid = toString(id), nodeName = lower(name)], sourceField:tid, lookupField:tid, fields:{nodeName}
+                    | fields svcId, nodeName
+                    | append [
+                        smartscapeEdges "runs_on" | filter source_type == "SERVICE"
+                        | fields svcId = toString(source_id), mid = toString(target_id)
+                        | join [smartscapeEdges "runs_on" | filter target_type == "K8S_NODE" | fields rmid = toString(source_id), nid = toString(target_id)], on:{left[mid] == right[rmid]}, fields:{nid}
+                        | lookup [smartscapeNodes "K8S_NODE" | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                        | fields svcId, nodeName
+                      ]
+                    | dedup svcId, nodeName
+                        | fields meid = svcId, nodeName
+                      ]
+              ], on:{left[eid] == right[meid]}, fields:{nodeName}
+            | dedup event.id, nodeName
+            | join [
+                fetch security.events, bucket:{"default_securityevents"}
+                | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+                | filter in(lower(host.name), array($Node))
+                | summarize n = count(), by:{dhost = lower(host.name)}
+              ], on:{left[nodeName] == right[dhost]}, fields:{}
+            | dedup event.id
+            | fields t = event.start, Series = "Davis problems on flagged hosts"
+          ]
+        | makeTimeseries Count = count(), by:{Series}, time:t, interval:1h
+      visualization: barChart
+      visualizationSettings:
+        autoSelectVisualization: false
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    h_corr:
+      type: markdown
+      content: |-
+        ### Problems linked to detections
+        Uses Lookback window filter: a detection counts if it came that long before the problem started. Requires the host or node to be monitored in Dynatrace.
+    k_corr:
+      type: data
+      title: Problems with a Falcon detection
+      query: |-
+        fetch dt.davis.problems
+        | dedup event.id, sort:{timestamp desc}
+        | fields event.id, display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_names, dt.davis.affected_users_count, affected = smartscape.affected_entity.ids
+        | expand eid = affected
+        | fieldsAdd eid = toString(eid)
+        | join [
+            smartscapeNodes "HOST" | fields meid = toString(id), nodeName = lower(name)
+                | append [smartscapeNodes "K8S_NODE" | fields meid = toString(id), nodeName = lower(k8s.node.name)]
+                | append [
+                    smartscapeEdges "runs_on"
+                | filter source_type == "SERVICE" and target_type == "HOST"
+                | fields svcId = toString(source_id), tid = toString(target_id)
+                | lookup [smartscapeNodes "HOST" | fields tid = toString(id), nodeName = lower(name)], sourceField:tid, lookupField:tid, fields:{nodeName}
+                | fields svcId, nodeName
+                | append [
+                    smartscapeEdges "runs_on" | filter source_type == "SERVICE"
+                    | fields svcId = toString(source_id), mid = toString(target_id)
+                    | join [smartscapeEdges "runs_on" | filter target_type == "K8S_NODE" | fields rmid = toString(source_id), nid = toString(target_id)], on:{left[mid] == right[rmid]}, fields:{nid}
+                    | lookup [smartscapeNodes "K8S_NODE" | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                    | fields svcId, nodeName
+                  ]
+                | dedup svcId, nodeName
+                    | fields meid = svcId, nodeName
+                  ]
+          ], on:{left[eid] == right[meid]}, fields:{nodeName}
+        | dedup event.id, nodeName
+        | join [
+            fetch security.events, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+            | filter in(lower(host.name), array($Node))
+            | filter in(dt.security.risk.level, array($RiskLevel))
+            | fields dhost = lower(host.name), dt_time = toTimestamp(finding.time.created), risk = dt.security.risk.level, rule = rule.name, furl = finding.url
+          ], on:{left[nodeName] == right[dhost]}, fields:{dt_time, risk, rule, furl}
+        | fieldsAdd win = if($CorrelationWindow == "1 hour", 1h, else: if($CorrelationWindow == "6 hours", 6h, else: if($CorrelationWindow == "24 hours", 24h, else: 3650d)))
+        | filter dt_time <= event.start and dt_time >= event.start - win
+        | fieldsAdd hname = nodeName
+        | summarize LastDetection = max(dt_time), Detections = count(), Critical = countIf(risk == "CRITICAL"), Rules = collectDistinct(rule), Last = takeMax(record(dt_time, furl)),
+            by:{event.id, display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_names, dt.davis.affected_users_count, hname}
+        | summarize Problems = countDistinct(event.id)
+      visualization: singleValue
+      visualizationSettings:
+        autoSelectVisualization: false
+        singleValue:
+          label: Problems with a Falcon detection
+          recordField: Problems
+          trend:
+            isVisible: false
+        coloring:
+          colorRules:
+            - colorMode: custom-color
+              comparator: '>'
+              customColor: '#AE132D'
+              field: Problems
+              value: 0
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    k_mttr:
+      type: data
+      title: 'Median MTTR: with vs. without detection'
+      query: |-
+        fetch dt.davis.problems, from:now()-90d
+        | dedup event.id, sort:{timestamp desc}
+        | filter event.status == "CLOSED" and isNotNull(resolved_problem_duration)
+        | fields event.id, event.start, resolved_problem_duration, affected = smartscape.affected_entity.ids
+        | expand eid = affected
+        | fieldsAdd eid = toString(eid)
+        | join [
+            smartscapeNodes "HOST", from:now()-90d | fields meid = toString(id), nodeName = lower(name)
+                | append [smartscapeNodes "K8S_NODE", from:now()-90d | fields meid = toString(id), nodeName = lower(k8s.node.name)]
+                | append [
+                    smartscapeEdges "runs_on", from:now()-90d
+                | filter source_type == "SERVICE" and target_type == "HOST"
+                | fields svcId = toString(source_id), tid = toString(target_id)
+                | lookup [smartscapeNodes "HOST", from:now()-90d | fields tid = toString(id), nodeName = lower(name)], sourceField:tid, lookupField:tid, fields:{nodeName}
+                | fields svcId, nodeName
+                | append [
+                    smartscapeEdges "runs_on", from:now()-90d | filter source_type == "SERVICE"
+                    | fields svcId = toString(source_id), mid = toString(target_id)
+                    | join [smartscapeEdges "runs_on", from:now()-90d | filter target_type == "K8S_NODE" | fields rmid = toString(source_id), nid = toString(target_id)], on:{left[mid] == right[rmid]}, fields:{nid}
+                    | lookup [smartscapeNodes "K8S_NODE", from:now()-90d | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                    | fields svcId, nodeName
+                  ]
+                | dedup svcId, nodeName
+                    | fields meid = svcId, nodeName
+                  ]
+          ], on:{left[eid] == right[meid]}, fields:{nodeName}
+        | filter in(nodeName, array($Node))
+        | dedup event.id, nodeName
+        | join [
+            fetch security.events, from:now()-90d, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+            | filter in(lower(host.name), array($Node))
+            | filter in(dt.security.risk.level, array($RiskLevel))
+            | fields dhost = lower(host.name), dt_time = toTimestamp(finding.time.created)
+          ], kind:leftOuter, on:{left[nodeName] == right[dhost]}, fields:{dt_time}
+        | fieldsAdd win = if($CorrelationWindow == "1 hour", 1h, else: if($CorrelationWindow == "6 hours", 6h, else: if($CorrelationWindow == "24 hours", 24h, else: 3650d)))
+        | summarize corr = countIf(dt_time <= event.start and dt_time >= event.start - win), resolved = takeFirst(resolved_problem_duration), by:{event.id}
+        | fieldsAdd Group = if(corr > 0, "With Falcon detection", else: "Without Falcon detection")
+        | summarize Problems = count(), Median = median(resolved), Mean = avg(resolved), by:{Group}
+        | summarize c = takeMax(if(Group == "With Falcon detection", Median)), o = takeMax(if(Group == "Without Falcon detection", Median))
+        | fields MTTR = concat(if(isNotNull(c), concat(toString(toLong(round(c / 1m, decimals:0))), " min"), else: "n/a"), " vs ", if(isNotNull(o), concat(toString(toLong(round(o / 1m, decimals:0))), " min"), else: "n/a"))
+      visualization: singleValue
+      visualizationSettings:
+        autoSelectVisualization: false
+        singleValue:
+          label: 'Median MTTR: with vs. without detection'
+          recordField: MTTR
+          trend:
+            isVisible: false
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    mttr:
+      type: data
+      title: Time to resolve, last 90 days
+      query: |-
+        fetch dt.davis.problems, from:now()-90d
+        | dedup event.id, sort:{timestamp desc}
+        | filter event.status == "CLOSED" and isNotNull(resolved_problem_duration)
+        | fields event.id, event.start, resolved_problem_duration, affected = smartscape.affected_entity.ids
+        | expand eid = affected
+        | fieldsAdd eid = toString(eid)
+        | join [
+            smartscapeNodes "HOST", from:now()-90d | fields meid = toString(id), nodeName = lower(name)
+                | append [smartscapeNodes "K8S_NODE", from:now()-90d | fields meid = toString(id), nodeName = lower(k8s.node.name)]
+                | append [
+                    smartscapeEdges "runs_on", from:now()-90d
+                | filter source_type == "SERVICE" and target_type == "HOST"
+                | fields svcId = toString(source_id), tid = toString(target_id)
+                | lookup [smartscapeNodes "HOST", from:now()-90d | fields tid = toString(id), nodeName = lower(name)], sourceField:tid, lookupField:tid, fields:{nodeName}
+                | fields svcId, nodeName
+                | append [
+                    smartscapeEdges "runs_on", from:now()-90d | filter source_type == "SERVICE"
+                    | fields svcId = toString(source_id), mid = toString(target_id)
+                    | join [smartscapeEdges "runs_on", from:now()-90d | filter target_type == "K8S_NODE" | fields rmid = toString(source_id), nid = toString(target_id)], on:{left[mid] == right[rmid]}, fields:{nid}
+                    | lookup [smartscapeNodes "K8S_NODE", from:now()-90d | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                    | fields svcId, nodeName
+                  ]
+                | dedup svcId, nodeName
+                    | fields meid = svcId, nodeName
+                  ]
+          ], on:{left[eid] == right[meid]}, fields:{nodeName}
+        | filter in(nodeName, array($Node))
+        | dedup event.id, nodeName
+        | join [
+            fetch security.events, from:now()-90d, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+            | filter in(lower(host.name), array($Node))
+            | filter in(dt.security.risk.level, array($RiskLevel))
+            | fields dhost = lower(host.name), dt_time = toTimestamp(finding.time.created)
+          ], kind:leftOuter, on:{left[nodeName] == right[dhost]}, fields:{dt_time}
+        | fieldsAdd win = if($CorrelationWindow == "1 hour", 1h, else: if($CorrelationWindow == "6 hours", 6h, else: if($CorrelationWindow == "24 hours", 24h, else: 3650d)))
+        | summarize corr = countIf(dt_time <= event.start and dt_time >= event.start - win), resolved = takeFirst(resolved_problem_duration), by:{event.id}
+        | fieldsAdd Group = if(corr > 0, "With Falcon detection", else: "Without Falcon detection")
+        | summarize Problems = count(), Median = median(resolved), Mean = avg(resolved), by:{Group}
+        | sort Group desc
+      visualization: table
+      visualizationSettings:
+        autoSelectVisualization: false
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    corr:
+      type: data
+      title: Problems with a Falcon detection on the same node
+      query: |-
+        fetch dt.davis.problems
+        | dedup event.id, sort:{timestamp desc}
+        | fields event.id, display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_names, dt.davis.affected_users_count, affected = smartscape.affected_entity.ids
+        | expand eid = affected
+        | fieldsAdd eid = toString(eid)
+        | join [
+            smartscapeNodes "HOST" | fields meid = toString(id), nodeName = lower(name)
+                | append [smartscapeNodes "K8S_NODE" | fields meid = toString(id), nodeName = lower(k8s.node.name)]
+                | append [
+                    smartscapeEdges "runs_on"
+                | filter source_type == "SERVICE" and target_type == "HOST"
+                | fields svcId = toString(source_id), tid = toString(target_id)
+                | lookup [smartscapeNodes "HOST" | fields tid = toString(id), nodeName = lower(name)], sourceField:tid, lookupField:tid, fields:{nodeName}
+                | fields svcId, nodeName
+                | append [
+                    smartscapeEdges "runs_on" | filter source_type == "SERVICE"
+                    | fields svcId = toString(source_id), mid = toString(target_id)
+                    | join [smartscapeEdges "runs_on" | filter target_type == "K8S_NODE" | fields rmid = toString(source_id), nid = toString(target_id)], on:{left[mid] == right[rmid]}, fields:{nid}
+                    | lookup [smartscapeNodes "K8S_NODE" | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                    | fields svcId, nodeName
+                  ]
+                | dedup svcId, nodeName
+                    | fields meid = svcId, nodeName
+                  ]
+          ], on:{left[eid] == right[meid]}, fields:{nodeName}
+        | dedup event.id, nodeName
+        | join [
+            fetch security.events, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+            | filter in(lower(host.name), array($Node))
+            | filter in(dt.security.risk.level, array($RiskLevel))
+            | fields dhost = lower(host.name), dt_time = toTimestamp(finding.time.created), risk = dt.security.risk.level, rule = rule.name, furl = finding.url
+          ], on:{left[nodeName] == right[dhost]}, fields:{dt_time, risk, rule, furl}
+        | fieldsAdd win = if($CorrelationWindow == "1 hour", 1h, else: if($CorrelationWindow == "6 hours", 6h, else: if($CorrelationWindow == "24 hours", 24h, else: 3650d)))
+        | filter dt_time <= event.start and dt_time >= event.start - win
+        | fieldsAdd hname = nodeName
+        | summarize LastDetection = max(dt_time), Detections = count(), Critical = countIf(risk == "CRITICAL"), Rules = collectDistinct(rule), Last = takeMax(record(dt_time, furl)),
+            by:{event.id, display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_names, dt.davis.affected_users_count, hname}
+        | sort event.start desc
+        | fields Problem = concat("[", display_id, "](/ui/apps/dynatrace.davis.problems/problem/", event.id, ")"),
+            Title = event.name, Falcon = concat("[Latest in Falcon](", Last[furl], ")"), Category = event.category, Status = event.status, Started = event.start, Duration = coalesce(event.end, now()) - event.start,
+            `Affected entities` = arrayToString(arrayRemoveNulls(affected_entity_names), delimiter:", "), `Affected users` = dt.davis.affected_users_count,
+            Host = hname, `Falcon detections` = Detections, `Critical` = Critical,
+            `Last detection` = LastDetection, `Hours after last detection` = round((event.start - LastDetection) / 1h, decimals:1),
+            `Detection rules` = arrayToString(Rules, delimiter:", ")
+      visualization: table
+      visualizationSettings:
+        autoSelectVisualization: false
+        coloring:
+          colorRules:
+            - colorMode: custom-color
+              comparator: '>'
+              customColor: '#AE132D'
+              field: Critical
+              value: 0
+        table:
+          columnTypeOverrides:
+            - fields:
+                - Problem
+                - Falcon
+              id: 1
+              value: markdown
+          columnWidths:
+            '["Affected entities"]': 261
+          sortBy:
+            - columnId: '["Title"]'
+              direction: ascending
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    h_imp:
+      type: markdown
+      content: |-
+        ### What runs on flagged hosts
+        Requires the host or node to be monitored in Dynatrace.
+    svc:
+      type: data
+      title: Services on flagged hosts
+      query: |-
+        smartscapeEdges "runs_on"
+            | filter source_type == "SERVICE" and target_type == "HOST"
+            | fields svcId = toString(source_id), tid = toString(target_id)
+            | lookup [smartscapeNodes "HOST" | fields tid = toString(id), nodeName = lower(name)], sourceField:tid, lookupField:tid, fields:{nodeName}
+            | fields svcId, nodeName
+            | append [
+                smartscapeEdges "runs_on" | filter source_type == "SERVICE"
+                | fields svcId = toString(source_id), mid = toString(target_id)
+                | join [smartscapeEdges "runs_on" | filter target_type == "K8S_NODE" | fields rmid = toString(source_id), nid = toString(target_id)], on:{left[mid] == right[rmid]}, fields:{nid}
+                | lookup [smartscapeNodes "K8S_NODE" | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                | fields svcId, nodeName
+              ]
+            | dedup svcId, nodeName
+        | join [
+            fetch security.events, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+            | filter in(lower(host.name), array($Node))
+            | filter in(dt.security.risk.level, array($RiskLevel))
+            | summarize Findings = count(), Critical = countIf(dt.security.risk.level == "CRITICAL"), LastDetection = max(toTimestamp(finding.time.created)), by:{dhost = lower(host.name)}
+          ], on:{left[nodeName] == right[dhost]}, fields:{Findings, Critical, LastDetection}
+        | fieldsAdd Host = nodeName
+        | lookup [smartscapeNodes "SERVICE" | fields sid = toString(id), Service = name], sourceField:svcId, lookupField:sid, fields:{Service}
+        | lookup [smartscapeEdges "belongs_to" | filter source_type == "SERVICE" and target_type == "K8S_DEPLOYMENT" | fields sid = toString(source_id), did = toString(target_id)], sourceField:svcId, lookupField:sid, fields:{did}
+        | lookup [smartscapeNodes "K8S_DEPLOYMENT" | fields did = toString(id), Deployment = name, Namespace = k8s.namespace.name], sourceField:did, lookupField:did, fields:{Deployment, Namespace}
+        | lookup [
+            smartscapeEdges "calls" | filter source_type == "SERVICE" and target_type == "SERVICE"
+            | summarize Callers = count(), by:{tid = toString(target_id)}
+          ], sourceField:svcId, lookupField:tid, fields:{Callers}
+        | lookup [
+            fetch dt.davis.problems
+            | dedup event.id, sort:{timestamp desc}
+            | expand e = smartscape.affected_entity.ids
+            | summarize Problems = count(), by:{e = toString(e)}
+          ], sourceField:svcId, lookupField:e, fields:{Problems}
+        | lookup [smartscapeEdges "belongs_to" | filter source_type == "SERVICE" and target_type == "K8S_NAMESPACE" | fields sid2 = toString(source_id), nsid = toString(target_id)], sourceField:svcId, lookupField:sid2, fields:{nsid}
+        | lookup [smartscapeNodes "K8S_NAMESPACE" | fields nsid = toString(id), NsName = name], sourceField:nsid, lookupField:nsid, fields:{NsName}
+        | fieldsAdd Namespace = coalesce(Namespace, NsName)
+        | fields Host, Service = concat("[", coalesce(Service, svcId), "](/ui/apps/dynatrace.services/explorer/services?perspective=performance&detailsId=", svcId, ")"), Namespace, Deployment, `Problems (timeframe)` = coalesce(Problems, 0), `Upstream callers` = coalesce(Callers, 0), `Falcon findings on host` = Findings, `Critical on host` = Critical, `Last detection on host` = LastDetection
+        | sort `Problems (timeframe)` desc
+      visualization: table
+      visualizationSettings:
+        autoSelectVisualization: false
+        table:
+          columnTypeOverrides:
+            - fields:
+                - Service
+              id: 1
+              value: markdown
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    h_log:
+      type: markdown
+      content: |-
+        ### Logs around a detection
+        Requires a container or host with logs. Pick a detection in Detection to investigate; narrow the timeframe for older ones. If the tiles are empty, re-pick the detection.
+    sel:
+      type: data
+      title: Selected detection
+      query: |-
+        fetch security.events, bucket:{"default_securityevents"}
+        | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | parse event.original_content, "LD '\"container_id\": \"' ALNUM:container_id"
+        | fieldsAdd t = toTimestamp(finding.time.created), hkey = lower(host.name)
+        | filter t >= toTimestamp(splitString($LogAnchor, " | ")[1]) and t < toTimestamp(splitString($LogAnchor, " | ")[1]) + 1s and rule.name == splitString($LogAnchor, " | ")[2]
+        | lookup [smartscapeNodes "CONTAINER" | fields container.id, ce = id, pod = k8s.pod.name], sourceField:container_id, lookupField:container.id, prefix:"c_"
+        | lookup [smartscapeNodes "HOST" | fields hkey = lower(name), he = id], sourceField:hkey, lookupField:hkey, prefix:"h_"
+        | fieldsAdd anchorId = coalesce(toString(c_ce), toString(h_he)), label = coalesce(c_pod, host.name)
+        | filter anchorId == arrayLast(splitString(replaceString(arrayLast(splitString($LogAnchor, " | ")), ")", ""), "("))
+        | sort t asc
+        | limit 5
+        | fields `Detection time` = t, Risk = dt.security.risk.level, Rule = rule.name, Finding = finding.title, Process = process.executable.path, `Parent process` = process.parent.executable.path, `Command line` = substring(process.command_line, from:0, to:140), `Pod or host` = label, Entity = anchorId, Falcon = concat("[Open in Falcon](", finding.url, ")")
+      visualization: table
+      visualizationSettings:
+        autoSelectVisualization: false
+        coloring:
+          colorRules:
+            - colorMode: custom-color
+              comparator: =
+              customColor: '#AE132D'
+              field: Risk
+              value: CRITICAL
+            - colorMode: custom-color
+              comparator: =
+              customColor: '#CD3741'
+              field: Risk
+              value: HIGH
+        table:
+          columnTypeOverrides:
+            - fields:
+                - Falcon
+              id: 1
+              value: markdown
+          columnOrder:
+            - '["Detection time"]'
+            - '["Risk"]'
+            - '["Falcon"]'
+            - '["Rule"]'
+            - '["Finding"]'
+            - '["Process"]'
+            - '["Parent process"]'
+            - '["Command line"]'
+            - '["Pod or host"]'
+            - '["Entity"]'
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    logs:
+      type: data
+      title: Logs, 5 min before to 2 min after the detection
+      query: |-
+        fetch logs, from:toTimestamp(splitString($LogAnchor, " | ")[1]) - 5m, to:toTimestamp(splitString($LogAnchor, " | ")[1]) + 2m
+        | filter dt.smartscape.container == toSmartscapeId(arrayLast(splitString(replaceString(arrayLast(splitString($LogAnchor, " | ")), ")", ""), "("))) or dt.smartscape.host == toSmartscapeId(arrayLast(splitString(replaceString(arrayLast(splitString($LogAnchor, " | ")), ")", ""), "(")))
+        | fieldsAdd MinutesFromDetection = round((timestamp - toTimestamp(splitString($LogAnchor, " | ")[1])) / 1m, decimals:1)
+        | sort timestamp asc
+        | limit 100
+        | fields Time = timestamp, `Minutes from detection` = MinutesFromDetection, Level = loglevel, Message = substring(content, from:0, to:240), Pod = k8s.pod.name, Namespace = k8s.namespace.name, Entity = coalesce(dt.smartscape.container, dt.smartscape.host)
+      visualization: table
+      visualizationSettings:
+        autoSelectVisualization: false
+        table:
+          columnOrder:
+            - '["Time"]'
+            - '["Minutes from detection"]'
+            - '["Level"]'
+            - '["Message"]'
+            - '["Pod"]'
+            - '["Namespace"]'
+            - '["Entity"]'
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    h_k8s:
+      type: markdown
+      content: |-
+        ### Workloads on flagged nodes
+        Requires Kubernetes.
+    wl:
+      type: data
+      title: Workloads on flagged nodes
+      query: |-
+        smartscapeNodes "CONTAINER"
+        | fields container.id, Host = coalesce(k8s.node.name, host.name), hkey = lower(coalesce(k8s.node.name, host.name)), Namespace = coalesce(k8s.namespace.name, "(no namespace)"), Workload = coalesce(k8s.workload.name, name), Kind = k8s.workload.kind, Pod = k8s.pod.name, cl = k8s.cluster.name
+        | join [
+            fetch security.events, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+            | filter in(lower(host.name), array($Node))
+            | summarize n = count(), by:{dhost = lower(host.name)}
+          ], on:{left[hkey] == right[dhost]}, fields:{}
+        | lookup [
+            fetch security.events, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+        | filter in(lower(host.name), array($Node))
+            | filter in(dt.security.risk.level, array($RiskLevel))
+            | parse event.original_content, "LD '\"container_id\": \"' ALNUM:container_id"
+            | filter isNotNull(container_id)
+            | summarize Findings = count(), Critical = countIf(dt.security.risk.level == "CRITICAL"), by:{container_id}
+          ], sourceField:container.id, lookupField:container_id, fields:{Findings, Critical}
+        | summarize Containers = count(), Pods = countDistinct(Pod), `Falcon findings` = sum(coalesce(Findings, 0)), `Critical findings` = sum(coalesce(Critical, 0)), by:{Host, Namespace, Workload, Kind, cl}
+        | fieldsAdd wkey = concat(cl, "/", Namespace, "/", Workload)
+        | lookup [smartscapeNodes "K8S_DEPLOYMENT", "K8S_DAEMONSET", "K8S_STATEFULSET", "K8S_CRONJOB"
+            | fields wkey = concat(k8s.cluster.name, "/", k8s.namespace.name, "/", k8s.workload.name), wid = id, wtype = type
+            | dedup wkey], sourceField:wkey, lookupField:wkey, fields:{wid, wtype}
+        | fieldsAdd Workload = if(isNotNull(wid), concat("[", Workload, "](/ui/apps/dynatrace.kubernetes/smartscape/workload/", wtype, "?perspective=Health&detailsId=", wid, ")"), else: Workload)
+        | fieldsRemove cl, wkey, wid, wtype
+        | sort `Falcon findings` desc, Namespace asc
+      visualization: table
+      visualizationSettings:
+        autoSelectVisualization: false
+        coloring:
+          colorRules:
+            - colorMode: custom-color
+              comparator: '>'
+              customColor: '#CD3741'
+              field: Falcon findings
+              value: 0
+        table:
+          columnTypeOverrides:
+            - fields:
+                - Workload
+              id: 2
+              value: markdown
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+  layouts:
+    header:
+      x: 0
+      "y": 0
+      w: 24
+      h: 3
+    k_det:
+      x: 0
+      "y": 3
+      w: 6
+      h: 4
+    k_crit:
+      x: 6
+      "y": 3
+      w: 6
+      h: 4
+    k_hosts:
+      x: 12
+      "y": 3
+      w: 6
+      h: 4
+    k_svc:
+      x: 18
+      "y": 3
+      w: 6
+      h: 4
+    h_det:
+      x: 0
+      "y": 7
+      w: 24
+      h: 1
+    risk:
+      x: 0
+      "y": 8
+      w: 6
+      h: 7
+    tactic:
+      x: 6
+      "y": 8
+      w: 9
+      h: 7
+    rule:
+      x: 15
+      "y": 8
+      w: 9
+      h: 7
+    detail:
+      x: 0
+      "y": 15
+      w: 24
+      h: 9
+    h_prob:
+      x: 0
+      "y": 24
+      w: 24
+      h: 2
+    flagged:
+      x: 0
+      "y": 26
+      w: 8
+      h: 7
+    timeline:
+      x: 8
+      "y": 26
+      w: 16
+      h: 7
+    h_corr:
+      x: 0
+      "y": 33
+      w: 24
+      h: 2
+    k_corr:
+      x: 0
+      "y": 35
+      w: 6
+      h: 4
+    k_mttr:
+      x: 6
+      "y": 35
+      w: 6
+      h: 4
+    mttr:
+      x: 12
+      "y": 35
+      w: 12
+      h: 4
+    corr:
+      x: 0
+      "y": 39
+      w: 24
+      h: 8
+    h_imp:
+      x: 0
+      "y": 47
+      w: 24
+      h: 2
+    svc:
+      x: 0
+      "y": 49
+      w: 24
+      h: 8
+    h_log:
+      x: 0
+      "y": 57
+      w: 24
+      h: 3
+    sel:
+      x: 0
+      "y": 60
+      w: 24
+      h: 3
+    logs:
+      x: 0
+      "y": 63
+      w: 24
+      h: 8
+    h_k8s:
+      x: 0
+      "y": 71
+      w: 24
+      h: 2
+    wl:
+      x: 0
+      "y": 73
+      w: 24
+      h: 8
+  settings:
+    defaultTimeframe:
+      value:
+        from: now()-7d
+        to: now()
+      enabled: true

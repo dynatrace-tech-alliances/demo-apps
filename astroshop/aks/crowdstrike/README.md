@@ -185,3 +185,9 @@ kubectl delete namespace falcon-system falcon-kac falcon-image-analyzer falcon-p
 ```
 
 Then follow [step 10 of the AKS guide](../README.md). Remove the stale hosts from the Falcon console if they remain.
+
+## 7. Demo: CrowdStrike and Dynatrace better together
+
+Once the sensor is running, the [CrowdStrike shop demo](../../../crowdstrike-shop-demo/README.md) deploys a small
+instrumented shop with four scripted scenarios, dashboards and a Dynatrace Assist triage skill. It works on any
+cluster with the sensor installed; this guide is one way to get there.

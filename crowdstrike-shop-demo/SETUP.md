@@ -1,0 +1,109 @@
+# Setup
+
+Everything needed to run the demo. To present it, see [DEMO.md](DEMO.md).
+
+## 1. Prerequisites
+
+- `kubectl` access to a Kubernetes cluster with the **Falcon sensor** installed and **Dynatrace Operator** running.
+  For AKS, the Falcon sensor install is in [astroshop/aks/crowdstrike](../astroshop/aks/crowdstrike/README.md)
+  and the cluster itself in [astroshop/aks](../astroshop/aks/README.md).
+- Falcon console access with permission to create a correlation rule.
+- A Dynatrace environment with the Dynatrace extension for CrowdStrike ingesting Falcon detections, and `dtctl`
+  for checks.
+
+## 2. Configure and deploy
+
+```bash
+cp env.template .env     # CLUSTER_NAME, DT_ENDPOINT (an .../api/v2/otlp URL), DT_API_TOKEN
+```
+
+The token needs the traces, logs and metrics ingest scopes. It goes into a Kubernetes secret, never into a file.
+
+```bash
+kubectl get nodes                          # pick the node your Falcon rule will cover
+./demo.sh up -y --node <node-name>         # about 30 seconds; creates namespace security-demo, secret, pods
+./demo.sh status                           # pods and the live shop-api pod UID
+```
+
+`up` requires `--node`: the shop-api pod is pinned there, and it must be covered by your Falcon rule.
+The other modes use the live pod's node.
+
+## 3. Falcon correlation rule
+
+Falcon's own alert for this event is Informational. A Next-Gen SIEM correlation rule gives a
+Medium alert. Menu names may differ in your console.
+
+1. Next-Gen SIEM, then Detections (or Rules), then Correlation rules, then **Create rule**.
+2. **Rule details**
+   - Name: `Container drift: file created and executed from /tmp`
+   - Description: "Detects a file being created or modified and then executed from /tmp inside a
+     running Kubernetes container. Attackers commonly drop a tool into a writable temp directory
+     after gaining access to a container, then run it. Triage: check the container image and normal
+     behavior, review the command line and parent process, and look for follow-on activity such as
+     high CPU or outbound connections. Correlate with application impact in the observability
+     platform. Demo environment: raised by scripted test activity, not a real intrusion."
+   - Search query (`<NODE_AID>` is the Falcon device ID of the node, from Host management). Use the node you
+     pass to `demo.sh up --node`: the shop-api pod is pinned there, so only that node's events match:
+     ```
+     #event_simpleName=RecentlyModifiedFileExecutedInContainer
+     | aid=<NODE_AID>
+     | FilePath=/tmp/*
+     ```
+     The `FilePath=/tmp/*` line matters: without it, the shop pod's own start-up (pip-installed
+     scripts in `/usr/local/bin/`) raises an alert on every restart.
+   - Click **Test query** to confirm it returns events from earlier runs.
+3. **Outcome**: Real-time execution; Suppress based on field value `CommandLine` for 1 minute;
+   Create case off (turn it on for a run if you want to show a case); Severity **Medium**;
+   MITRE optional (Execution, TA0002).
+4. Save and make sure the rule is **active**. A real-time rule only sees events that arrive after it is active.
+
+Caution: it matches every file executed from `/tmp` on the scoped node, not only this demo.
+
+## 4. Dynatrace pieces
+
+**Dashboards.** In Dynatrace open **Dashboards**, choose **Upload**, and select each YAML file in `dashboards/`:
+`CrowdStrikeFalcon-SecurityAwareOperations.yaml` (Falcon detections correlated with Davis problems, services and logs)
+and `ShopDemo-CrowdStrikeDetectionsReview.yaml` (detections and drift events for the shop scenarios). Both are work in
+progress. They read the CrowdStrike findings that the extension ingests into `security.events`.
+
+**Dynatrace Assist skill.** Add `security-ops-triage` to the Knowledge Base: see
+[dynatrace-skills/README.md](dynatrace-skills/README.md) (build the zip, upload it).
+
+### Optional: Davis alert (opens a Dynatrace problem)
+
+`app/shop-failure-detector.json.template` is a static-threshold detector: failures above 30 per minute
+for a few samples. Davis detectors must run as a **service user**, not a person, and that service
+user needs permission to read metrics and run analyzers. If the alert shows "Failure" with "unauthorized
+request" in Dynatrace system events, the service user lacks permissions. Ask your Dynatrace admin.
+You can also create the alert in the UI (Analyze and alert, Custom alerts) with this query:
+
+```
+timeseries fail = sum(dt.service.request.failure_count), by: {dt.smartscape_source.id = dt.smartscape.service}, filter: dt.service.name == "shop-api", interval: 1m
+```
+Threshold 30, alert if above, event type **Error**. Without this alert there is no Dynatrace
+problem for the shop, and the local `/demo-dt-triage` skill reports failure rate and latency from the traces instead.
+
+### Falcon MCP for Claude Code
+
+The triage skills query CrowdStrike through the Falcon MCP server. Create a `.mcp.json` at the repo root (`demo-apps/`)
+(it is gitignored, so each person keeps their own) and sign in with `/mcp` in Claude Code. Use the URL
+for your Falcon cloud region; `us-2` is the example here:
+
+```json
+{
+  "mcpServers": {
+    "cs-mcp": {
+      "type": "http",
+      "url": "https://mcp.us-2.crowdstrike.com/v1"
+    }
+  }
+}
+```
+
+## 5. Clean up
+
+- `./demo.sh down -y` removes the namespace, pods and secret.
+- Set the correlation rule to inactive (or delete it) when finished: a real-time rule counts toward the
+  tenant's limit and keeps alerting on drift on its node.
+- Close or tag the demo alerts in Falcon so they are not mistaken for real findings.
+- If you created the Davis alert, disable or delete it in Dynatrace.

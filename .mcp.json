@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "cs-mcp": {
-      "type": "http",
-      "url": "https://mcp.us-2.crowdstrike.com/v1"
-    }
-  }
-}
