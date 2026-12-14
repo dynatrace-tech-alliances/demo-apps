@@ -51,7 +51,10 @@ utc() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
 shop_pod() { K get pod -l app=shop-api --field-selector=status.phase=Running --sort-by=.metadata.creationTimestamp -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' | tail -n1; }
 exec_shop() { K exec "$(shop_pod)" -c shop-api -- sh -c "$1"; }
 # Miner-style launcher: Falcon raises High endpoint detections (CryptoMiningLin, LinuxScriptCryptoMining)
-# that reach Dynatrace. Falcon may kill the launcher (exit 137); nothing else depends on it, so ignore that.
+# that reach Dynatrace. The detection comes from the miner-style text in the sh -c command line (xmrig,
+# --donate-level, stratum+tcp, wallet); no miner binary runs. python:3.12-slim has no /bin/busybox, so the
+# cp fails and /tmp/xmrig-demo is never created or started; the printed exit code is the cp failure (1), or
+# 137 when Falcon kills the sh launcher first. Nothing else depends on it, so ignore the exit code.
 miner_launch() {
   exec_shop "cp /bin/busybox /tmp/xmrig-demo && /tmp/xmrig-demo xmrig-demo --donate-level 1 --pool stratum+tcp://127.0.0.1:3333 --user DEMO-WALLET >/dev/null 2>&1; echo \"launched miner-style command (exit \$?)\"" || true
 }
