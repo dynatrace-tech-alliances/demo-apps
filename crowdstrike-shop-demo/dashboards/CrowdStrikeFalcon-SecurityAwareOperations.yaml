@@ -63,7 +63,7 @@ content:
       editable: true
       multiple: false
       input: Whole timeframe,1 hour,6 hours,24 hours
-      defaultValue: 6 hours
+      defaultValue: 1 hour
     - version: 3
       key: LogAnchor
       name: Detection to investigate
@@ -475,6 +475,7 @@ content:
         | append [
             fetch dt.davis.problems
             | dedup event.id, sort:{timestamp desc}
+            | filterOut dt.davis.is_duplicate == true
             | expand eid = smartscape.affected_entity.ids
             | fieldsAdd eid = toString(eid)
             | join [
@@ -495,6 +496,19 @@ content:
                       ]
                     | dedup svcId, nodeName
                         | fields meid = svcId, nodeName
+                      ]
+                    | append [
+                        smartscapeEdges "runs_on" | filter source_type == "K8S_POD" and target_type == "K8S_NODE"
+                        | fields meid = toString(source_id), nid = toString(target_id)
+                        | append [
+                            smartscapeEdges "is_part_of" | filter source_type == "K8S_POD" and in(target_type, {"K8S_DEPLOYMENT", "K8S_STATEFULSET", "K8S_DAEMONSET", "K8S_REPLICASET", "K8S_JOB"})
+                            | fields pod = toString(source_id), meid = toString(target_id)
+                            | join [smartscapeEdges "runs_on" | filter source_type == "K8S_POD" and target_type == "K8S_NODE" | fields rpod = toString(source_id), nid = toString(target_id)], on:{left[pod] == right[rpod]}, fields:{nid}
+                            | fields meid, nid
+                          ]
+                        | lookup [smartscapeNodes "K8S_NODE" | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                        | dedup meid, nodeName
+                        | fields meid, nodeName
                       ]
               ], on:{left[eid] == right[meid]}, fields:{nodeName}
             | dedup event.id, nodeName
@@ -525,13 +539,14 @@ content:
       type: markdown
       content: |-
         ### Problems linked to detections
-        Uses Lookback window filter: a detection counts if it came that long before the problem started. Requires the host or node to be monitored in Dynatrace.
+        **Same node:** a detection counts if it was created within the Lookback window before the problem started (or up to 5 minutes after, because detections arrive 1 to 2 minutes late). **Same pod:** the detection's container is one of the problem's pods, from 10 minutes before the problem until 5 minutes after it ended; the Lookback window does not apply. Both work with OpenTelemetry or OneAgent instrumentation. Duplicate problems are left out.
     k_corr:
       type: data
       title: Problems with a Falcon detection
       query: |-
         fetch dt.davis.problems
         | dedup event.id, sort:{timestamp desc}
+        | filterOut dt.davis.is_duplicate == true
         | fields event.id, display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_names, dt.davis.affected_users_count, affected = smartscape.affected_entity.ids
         | expand eid = affected
         | fieldsAdd eid = toString(eid)
@@ -554,6 +569,19 @@ content:
                 | dedup svcId, nodeName
                     | fields meid = svcId, nodeName
                   ]
+                | append [
+                    smartscapeEdges "runs_on" | filter source_type == "K8S_POD" and target_type == "K8S_NODE"
+                    | fields meid = toString(source_id), nid = toString(target_id)
+                    | append [
+                        smartscapeEdges "is_part_of" | filter source_type == "K8S_POD" and in(target_type, {"K8S_DEPLOYMENT", "K8S_STATEFULSET", "K8S_DAEMONSET", "K8S_REPLICASET", "K8S_JOB"})
+                        | fields pod = toString(source_id), meid = toString(target_id)
+                        | join [smartscapeEdges "runs_on" | filter source_type == "K8S_POD" and target_type == "K8S_NODE" | fields rpod = toString(source_id), nid = toString(target_id)], on:{left[pod] == right[rpod]}, fields:{nid}
+                        | fields meid, nid
+                      ]
+                    | lookup [smartscapeNodes "K8S_NODE" | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                    | dedup meid, nodeName
+                    | fields meid, nodeName
+                  ]
           ], on:{left[eid] == right[meid]}, fields:{nodeName}
         | dedup event.id, nodeName
         | join [
@@ -564,7 +592,7 @@ content:
             | fields dhost = lower(host.name), dt_time = toTimestamp(finding.time.created), risk = dt.security.risk.level, rule = rule.name, furl = finding.url
           ], on:{left[nodeName] == right[dhost]}, fields:{dt_time, risk, rule, furl}
         | fieldsAdd win = if($CorrelationWindow == "1 hour", 1h, else: if($CorrelationWindow == "6 hours", 6h, else: if($CorrelationWindow == "24 hours", 24h, else: 3650d)))
-        | filter dt_time <= event.start and dt_time >= event.start - win
+        | filter dt_time <= event.start + 5m and dt_time >= event.start - win
         | fieldsAdd hname = nodeName
         | summarize LastDetection = max(dt_time), Detections = count(), Critical = countIf(risk == "CRITICAL"), Rules = collectDistinct(rule), Last = takeMax(record(dt_time, furl)),
             by:{event.id, display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_names, dt.davis.affected_users_count, hname}
@@ -600,6 +628,7 @@ content:
       query: |-
         fetch dt.davis.problems, from:now()-90d
         | dedup event.id, sort:{timestamp desc}
+        | filterOut dt.davis.is_duplicate == true
         | filter event.status == "CLOSED" and isNotNull(resolved_problem_duration)
         | fields event.id, event.start, resolved_problem_duration, affected = smartscape.affected_entity.ids
         | expand eid = affected
@@ -623,6 +652,19 @@ content:
                 | dedup svcId, nodeName
                     | fields meid = svcId, nodeName
                   ]
+                | append [
+                    smartscapeEdges "runs_on", from:now()-90d | filter source_type == "K8S_POD" and target_type == "K8S_NODE"
+                    | fields meid = toString(source_id), nid = toString(target_id)
+                    | append [
+                        smartscapeEdges "is_part_of", from:now()-90d | filter source_type == "K8S_POD" and in(target_type, {"K8S_DEPLOYMENT", "K8S_STATEFULSET", "K8S_DAEMONSET", "K8S_REPLICASET", "K8S_JOB"})
+                        | fields pod = toString(source_id), meid = toString(target_id)
+                        | join [smartscapeEdges "runs_on", from:now()-90d | filter source_type == "K8S_POD" and target_type == "K8S_NODE" | fields rpod = toString(source_id), nid = toString(target_id)], on:{left[pod] == right[rpod]}, fields:{nid}
+                        | fields meid, nid
+                      ]
+                    | lookup [smartscapeNodes "K8S_NODE", from:now()-90d | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                    | dedup meid, nodeName
+                    | fields meid, nodeName
+                  ]
           ], on:{left[eid] == right[meid]}, fields:{nodeName}
         | filter in(nodeName, array($Node))
         | dedup event.id, nodeName
@@ -634,7 +676,7 @@ content:
             | fields dhost = lower(host.name), dt_time = toTimestamp(finding.time.created)
           ], kind:leftOuter, on:{left[nodeName] == right[dhost]}, fields:{dt_time}
         | fieldsAdd win = if($CorrelationWindow == "1 hour", 1h, else: if($CorrelationWindow == "6 hours", 6h, else: if($CorrelationWindow == "24 hours", 24h, else: 3650d)))
-        | summarize corr = countIf(dt_time <= event.start and dt_time >= event.start - win), resolved = takeFirst(resolved_problem_duration), by:{event.id}
+        | summarize corr = countIf(dt_time <= event.start + 5m and dt_time >= event.start - win), resolved = takeFirst(resolved_problem_duration), by:{event.id}
         | fieldsAdd Group = if(corr > 0, "With Falcon detection", else: "Without Falcon detection")
         | summarize Problems = count(), Median = median(resolved), Mean = avg(resolved), by:{Group}
         | summarize c = takeMax(if(Group == "With Falcon detection", Median)), o = takeMax(if(Group == "Without Falcon detection", Median))
@@ -663,6 +705,7 @@ content:
       query: |-
         fetch dt.davis.problems, from:now()-90d
         | dedup event.id, sort:{timestamp desc}
+        | filterOut dt.davis.is_duplicate == true
         | filter event.status == "CLOSED" and isNotNull(resolved_problem_duration)
         | fields event.id, event.start, resolved_problem_duration, affected = smartscape.affected_entity.ids
         | expand eid = affected
@@ -686,6 +729,19 @@ content:
                 | dedup svcId, nodeName
                     | fields meid = svcId, nodeName
                   ]
+                | append [
+                    smartscapeEdges "runs_on", from:now()-90d | filter source_type == "K8S_POD" and target_type == "K8S_NODE"
+                    | fields meid = toString(source_id), nid = toString(target_id)
+                    | append [
+                        smartscapeEdges "is_part_of", from:now()-90d | filter source_type == "K8S_POD" and in(target_type, {"K8S_DEPLOYMENT", "K8S_STATEFULSET", "K8S_DAEMONSET", "K8S_REPLICASET", "K8S_JOB"})
+                        | fields pod = toString(source_id), meid = toString(target_id)
+                        | join [smartscapeEdges "runs_on", from:now()-90d | filter source_type == "K8S_POD" and target_type == "K8S_NODE" | fields rpod = toString(source_id), nid = toString(target_id)], on:{left[pod] == right[rpod]}, fields:{nid}
+                        | fields meid, nid
+                      ]
+                    | lookup [smartscapeNodes "K8S_NODE", from:now()-90d | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                    | dedup meid, nodeName
+                    | fields meid, nodeName
+                  ]
           ], on:{left[eid] == right[meid]}, fields:{nodeName}
         | filter in(nodeName, array($Node))
         | dedup event.id, nodeName
@@ -697,7 +753,7 @@ content:
             | fields dhost = lower(host.name), dt_time = toTimestamp(finding.time.created)
           ], kind:leftOuter, on:{left[nodeName] == right[dhost]}, fields:{dt_time}
         | fieldsAdd win = if($CorrelationWindow == "1 hour", 1h, else: if($CorrelationWindow == "6 hours", 6h, else: if($CorrelationWindow == "24 hours", 24h, else: 3650d)))
-        | summarize corr = countIf(dt_time <= event.start and dt_time >= event.start - win), resolved = takeFirst(resolved_problem_duration), by:{event.id}
+        | summarize corr = countIf(dt_time <= event.start + 5m and dt_time >= event.start - win), resolved = takeFirst(resolved_problem_duration), by:{event.id}
         | fieldsAdd Group = if(corr > 0, "With Falcon detection", else: "Without Falcon detection")
         | summarize Problems = count(), Median = median(resolved), Mean = avg(resolved), by:{Group}
         | sort Group desc
@@ -720,6 +776,7 @@ content:
       query: |-
         fetch dt.davis.problems
         | dedup event.id, sort:{timestamp desc}
+        | filterOut dt.davis.is_duplicate == true
         | fields event.id, display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_names, dt.davis.affected_users_count, affected = smartscape.affected_entity.ids
         | expand eid = affected
         | fieldsAdd eid = toString(eid)
@@ -742,6 +799,19 @@ content:
                 | dedup svcId, nodeName
                     | fields meid = svcId, nodeName
                   ]
+                | append [
+                    smartscapeEdges "runs_on" | filter source_type == "K8S_POD" and target_type == "K8S_NODE"
+                    | fields meid = toString(source_id), nid = toString(target_id)
+                    | append [
+                        smartscapeEdges "is_part_of" | filter source_type == "K8S_POD" and in(target_type, {"K8S_DEPLOYMENT", "K8S_STATEFULSET", "K8S_DAEMONSET", "K8S_REPLICASET", "K8S_JOB"})
+                        | fields pod = toString(source_id), meid = toString(target_id)
+                        | join [smartscapeEdges "runs_on" | filter source_type == "K8S_POD" and target_type == "K8S_NODE" | fields rpod = toString(source_id), nid = toString(target_id)], on:{left[pod] == right[rpod]}, fields:{nid}
+                        | fields meid, nid
+                      ]
+                    | lookup [smartscapeNodes "K8S_NODE" | fields nid = toString(id), nodeName = lower(k8s.node.name)], sourceField:nid, lookupField:nid, fields:{nodeName}
+                    | dedup meid, nodeName
+                    | fields meid, nodeName
+                  ]
           ], on:{left[eid] == right[meid]}, fields:{nodeName}
         | dedup event.id, nodeName
         | join [
@@ -752,7 +822,7 @@ content:
             | fields dhost = lower(host.name), dt_time = toTimestamp(finding.time.created), risk = dt.security.risk.level, rule = rule.name, furl = finding.url
           ], on:{left[nodeName] == right[dhost]}, fields:{dt_time, risk, rule, furl}
         | fieldsAdd win = if($CorrelationWindow == "1 hour", 1h, else: if($CorrelationWindow == "6 hours", 6h, else: if($CorrelationWindow == "24 hours", 24h, else: 3650d)))
-        | filter dt_time <= event.start and dt_time >= event.start - win
+        | filter dt_time <= event.start + 5m and dt_time >= event.start - win
         | fieldsAdd hname = nodeName
         | summarize LastDetection = max(dt_time), Detections = count(), Critical = countIf(risk == "CRITICAL"), Rules = collectDistinct(rule), Last = takeMax(record(dt_time, furl)),
             by:{event.id, display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_names, dt.davis.affected_users_count, hname}
@@ -785,6 +855,73 @@ content:
           sortBy:
             - columnId: '["Title"]'
               direction: ascending
+      querySettings:
+        maxResultMegaBytes: 1
+        maxResultRecords: 1000
+        defaultScanLimitGbytes: 500
+        enableSampling: false
+        defaultSamplingRatio: 10
+      davis:
+        enabled: false
+        davisVisualization:
+          isAvailable: true
+    pcorr:
+      type: data
+      title: Problems with a Falcon detection on the same pod
+      query: |-
+        fetch dt.davis.problems
+        | dedup event.id, sort:{timestamp desc}
+        | filterOut dt.davis.is_duplicate == true
+        | fields event.id, display_id, event.name, event.status, event.start, event.end, affected_entity_names, affected = smartscape.affected_entity.ids
+        | expand eid = affected
+        | fieldsAdd eid = toString(eid)
+        | join [
+            smartscapeEdges "runs_on" | filter source_type == "SERVICE" and target_type == "K8S_POD"
+            | fields meid = toString(source_id), pod = toString(target_id)
+            | append [
+                smartscapeEdges "is_part_of" | filter source_type == "K8S_POD" and in(target_type, {"K8S_DEPLOYMENT", "K8S_STATEFULSET", "K8S_DAEMONSET", "K8S_REPLICASET", "K8S_JOB"})
+                | fields meid = toString(target_id), pod = toString(source_id)
+              ]
+            | append [smartscapeNodes "K8S_POD" | fields meid = toString(id), pod = toString(id)]
+          ], on:{left[eid] == right[meid]}, fields:{pod}
+        | dedup event.id, pod
+        | join [
+            smartscapeNodes "K8S_POD"
+            | fields pod = toString(id), podUid = k8s.pod.uid, podName = k8s.pod.name, ns = k8s.namespace.name
+          ], on:{pod}, fields:{podUid, podName, ns}
+        | join [
+            smartscapeNodes "CONTAINER", from:now()-7d
+            | filter isNotNull(container.id)
+            | dedup container.id
+            | fields podUid = k8s.pod.uid, cid = container.id
+          ], on:{podUid}, fields:{cid}
+        | join [
+            fetch security.events, bucket:{"default_securityevents"}
+            | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"
+            | filter in(lower(host.name), array($Node))
+            | filter in(dt.security.risk.level, array($RiskLevel))
+            | fieldsAdd raw = parse(event.original_content, "JSON:c")
+            | fields cid = toString(raw[container_id]), dt_time = coalesce(toTimestamp(toString(raw[timestamp])), toTimestamp(finding.time.created)), risk = dt.security.risk.level, rule = rule.name, furl = finding.url
+          ], on:{cid}, fields:{dt_time, risk, rule, furl}
+        | filter dt_time >= event.start - 10m and dt_time <= coalesce(event.end, now()) + 5m
+        | summarize {Detections = count(), Critical = countIf(risk == "CRITICAL"), First = min(dt_time), Rules = collectDistinct(rule), Last = takeMax(record(dt_time, furl))},
+            by:{event.id, display_id, event.name, event.status, event.start, event.end, affected_entity_names, podName, ns}
+        | sort event.start desc
+        | fields Problem = concat("[", display_id, "](/ui/apps/dynatrace.davis.problems/problem/", event.id, ")"),
+            Title = event.name, Falcon = concat("[Latest in Falcon](", Last[furl], ")"), Status = event.status, Started = event.start,
+            `Affected entities` = arrayToString(arrayRemoveNulls(affected_entity_names), delimiter:", "),
+            Namespace = ns, Pod = podName, `Falcon detections` = Detections, Critical,
+            `Minutes from problem start` = round((First - event.start) / 1m, decimals:1),
+            `Detection rules` = arrayToString(Rules, delimiter:", ")
+      visualization: table
+      visualizationSettings:
+        table:
+          columnTypeOverrides:
+            - fields:
+                - Problem
+                - Falcon
+              id: 1
+              value: markdown
       querySettings:
         maxResultMegaBytes: 1
         maxResultRecords: 1000
@@ -835,6 +972,7 @@ content:
         | lookup [
             fetch dt.davis.problems
             | dedup event.id, sort:{timestamp desc}
+            | filterOut dt.davis.is_duplicate == true
             | expand e = smartscape.affected_entity.ids
             | summarize Problems = count(), by:{e = toString(e)}
           ], sourceField:svcId, lookupField:e, fields:{Problems}
@@ -1108,39 +1246,44 @@ content:
       "y": 39
       w: 24
       h: 8
-    h_imp:
+    pcorr:
       x: 0
       "y": 47
+      w: 24
+      h: 8
+    h_imp:
+      x: 0
+      "y": 55
       w: 24
       h: 2
     svc:
       x: 0
-      "y": 49
+      "y": 57
       w: 24
       h: 8
     h_log:
       x: 0
-      "y": 57
+      "y": 65
       w: 24
       h: 3
     sel:
       x: 0
-      "y": 60
+      "y": 68
       w: 24
       h: 3
     logs:
       x: 0
-      "y": 63
+      "y": 71
       w: 24
       h: 8
     h_k8s:
       x: 0
-      "y": 71
+      "y": 79
       w: 24
       h: 2
     wl:
       x: 0
-      "y": 73
+      "y": 81
       w: 24
       h: 8
   settings:
