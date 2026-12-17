@@ -1,0 +1,53 @@
+# Davis anomaly detector: turns a High or Critical CrowdStrike detection into a Davis problem
+# (CUSTOM_ALERT), one series per node and container, so Workflow B can annotate it.
+# Apply:  dtctl create anomaly-detector -f alerting/crowdstrike-detection-detector.yaml
+# Scope:  only the demo node (where shop-api is pinned by ./demo.sh up --node). The scenario runner
+#         is kept off this node, so its own Falcon detections do not raise problems. If you rebuild
+#         on another node, change host.name here; every new problem starts an AI run in Workflow B.
+schemaId: builtin:davis.anomaly-detectors
+scope: environment
+value:
+  title: CrowdStrike detection
+  description: High or Critical CrowdStrike endpoint detection ingested into security.events. Triggers the "App impact of CrowdStrike detection" workflow.
+  enabled: true
+  source: dtctl
+  analyzer:
+    name: dt.statistics.ui.anomaly_detection.StaticThresholdAnomalyDetectionAnalyzer
+    input:
+      - key: query.expression
+        value: 'fetch security.events | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING" and in(finding.severity, {"High", "Critical"}) and host.name == "aks-nodepool1-14451415-vmss000000" | fieldsAdd container_id = toString(parse(event.original_content, "JSON:c")[container_id]) | makeTimeseries findings = countDistinct(finding.id), by:{host.name, container_id}, interval:1m'
+      - key: alertCondition
+        value: ABOVE
+      - key: threshold
+        value: "0"
+      - key: slidingWindow
+        value: "5"
+      - key: violatingSamples
+        value: "1"
+      - key: dealertingSamples
+        value: "5"
+      - key: alertOnMissingData
+        value: "false"
+  eventTemplate:
+    properties:
+      - key: event.type
+        value: CUSTOM_ALERT
+      - key: event.name
+        value: CrowdStrike detection on {host.name}
+      - key: event.description
+        value: |-
+          CrowdStrike Falcon raised a High or Critical endpoint detection on host {host.name}, container {container_id}.
+          Within the sliding window, {violating_samples} minute(s) had new detections.
+      - key: host.name
+        value: '{host.name}'
+      - key: container.id
+        value: '{container_id}'
+      - key: security.source
+        value: CrowdStrike
+  executionSettings:
+    # The series bins on timestamp (when Dynatrace stored the finding), so the offset only covers
+    # Grail's own write delay. CrowdStrike's ~3 minute delay happens before that.
+    queryOffset: 2
+    # Detectors must run as a service user. Replace the placeholder with your service user's UUID
+    # before creating the detector.
+    actor: "<service-user-uuid>"

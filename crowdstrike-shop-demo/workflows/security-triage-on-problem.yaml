@@ -1,0 +1,254 @@
+# Workflow A: on a Davis problem in the demo namespaces, decide whether SecOps must be engaged,
+# using the security-ops-triage Knowledge Base skill, and post the answer as a problem comment.
+#
+# Created in tfi57463 with:  dtctl create workflow -f workflows/security-triage-on-problem.yaml  (remove the id: line for a new tenant)
+# Update:  dtctl apply -f workflows/security-triage-on-problem.yaml   (after adding the id: line)
+# Demo version: no error path (see security-triage-on-problem-with-error-handling.yaml for the troubleshooting copy).
+# Test without the trigger:  dtctl exec workflow <id> --input '{"problem_id":"P-12345"}'
+id: 672ac1d9-13d1-4091-a2c3-81bfa5231bb2
+title: CrowdStrike demo - Security check on Davis problem
+description: Runs the security-ops-triage skill on a Davis problem in the security-demo namespaces and annotates the problem with SecOps ENGAGE / CHECK / NOT NEEDED.
+type: STANDARD
+schemaVersion: 4
+isPrivate: false
+hourlyExecutionLimit: 10
+input:
+  problem_id: ""
+trigger:
+  eventTrigger:
+    isActive: true
+    triggerConfiguration:
+      type: davis-problem
+      value:
+        analysisReady: true
+        onProblemClose: false
+        categories:
+          error: true
+          availability: true
+          slowdown: true
+          resource: true
+          custom: true
+        entityTags: {}
+        entityTagsMatch: all
+        # Demo scope only. The CrowdStrike detector's own problems go to Workflow B instead.
+        customFilter: dt.davis.is_duplicate == false and not matchesValue(event.name, "CrowdStrike detection*") and matchesValue(k8s.namespace.name, "security-demo*")
+tasks:
+  context:
+    name: context
+    action: dynatrace.automations:run-javascript
+    description: Resolve the problem (trigger event or problem_id input) and load the security-ops-triage skill from the Knowledge Base
+    position: { x: 0, y: 1 }
+    predecessors: []
+    input:
+      script: |
+        // Shared with workflows/app-impact-on-detection.yaml: keep the two copies in step.
+        import { execution } from '@dynatrace-sdk/automation-utils';
+        import { queryExecutionClient } from '@dynatrace-sdk/client-query';
+        import { documentsClient } from '@dynatrace-sdk/client-document';
+
+        const SKILL = 'security-ops-triage';
+        const esc = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+        // Every platform call is labeled, so a 403 names the step and the permission it needs.
+        async function step(label, fn) {
+          try { return await fn(); }
+          catch (e) { throw new Error(`${label} failed: ${e?.message ?? e}`); }
+        }
+
+        async function dql(query) {
+          const res = await step('DQL query (storage:*:read)', () => queryExecutionClient.queryExecute({
+            body: { query, requestTimeoutMilliseconds: 60000, fetchTimeoutSeconds: 60 },
+          }));
+          return res?.result?.records ?? [];
+        }
+
+        export default async function ({ executionId }) {
+          const exe = await step('Read execution (automation:workflows:read)', () => execution(executionId));
+          const p = exe.params || {};
+          const input = p.input || exe.input || {};
+          const ev = p.event;
+          const manualId = String(input.problem_id || p['input.problem_id'] || p.problem_id || '').trim();
+          const problemId = ev ? String(ev['event.id'] || ev['display_id'] || '') : manualId;
+          if (!problemId) throw new Error('No trigger event and no problem_id input: nothing to triage.');
+
+          // The problem record (same fields for a triggered and a manual run).
+          // A freshly opened problem can take a minute or two to show up in Grail, so retry.
+          const findProblem = () => dql(
+            `fetch dt.davis.problems, from: now()-30d | filter display_id == "${esc(problemId)}" or event.id == "${esc(problemId)}"` +
+            ` | sort timestamp desc | limit 1` +
+            ` | fields display_id, event.id, event.name, event.category, event.status, event.start, event.end,` +
+            ` smartscape.affected_entities, root_cause.smartscape_entity, k8s.cluster.name, k8s.namespace.name, k8s.workload.name, dt.davis.event_ids`);
+          let [problem] = await findProblem();
+          for (let i = 0; !problem && i < 8; i++) {
+            await new Promise((r) => setTimeout(r, 15000));
+            [problem] = await findProblem();
+          }
+          if (!problem) throw new Error(`Problem ${problemId} not found in dt.davis.problems.`);
+
+          // Davis events behind the problem: for a CrowdStrike detection problem these carry host.name and container.id.
+          const evIds = (problem['dt.davis.event_ids'] || []).map((id) => `"${esc(id)}"`).join(', ');
+          const events = evIds ? await dql(
+            `fetch dt.davis.events, from: now()-30d | filter in(event.id, {${evIds}})` +
+            ` | dedup event.id | fields event.id, event.name, event.start, host.name, container.id, security.source`) : [];
+
+          // The skill as it is live in the Knowledge Base (SKILL.md first, then references).
+          const docs = await step('List skill documents (document:documents:read)', () => documentsClient.listDocuments({
+            filter: `type == 'ai-agent-resource' and name contains '/skills/${SKILL}/'`,
+          }));
+          const list = (docs.documents || []).sort((a, b) =>
+            (a.name.endsWith('SKILL.md') ? 0 : 1) - (b.name.endsWith('SKILL.md') ? 0 : 1) || a.name.localeCompare(b.name));
+          if (!list.some((d) => d.name.endsWith('/SKILL.md'))) throw new Error(`Skill ${SKILL} not found in the Knowledge Base.`);
+          const parts = [];
+          for (const d of list) {
+            const content = await step(`Download ${d.name} (document:documents:read)`, () => documentsClient.downloadDocumentContent({ id: d.id }));
+            parts.push(`=== FILE ${d.name.replace(`/skills/${SKILL}/`, '')} ===\n${await content.get('text')}`);
+          }
+
+          const hosts = [...new Set(events.map((e) => e['host.name']).filter(Boolean))];
+          const containers = [...new Set(events.map((e) => e['container.id']).filter(Boolean))];
+          const facts = { problem, davis_events: events };
+          // Findings behind the problem are created from a few minutes before it starts (activity is
+          // reported 1-2 min late). A short window keeps an earlier demo run out of the answer.
+          const start = new Date(problem['event.start']);
+          const windowFrom = new Date(start.getTime() - 10 * 60 * 1000).toISOString();
+          const windowTo = problem['event.end'] ? new Date(problem['event.end']).toISOString() : 'now';
+          const namespaces = [].concat(problem['k8s.namespace.name'] || []).filter(Boolean);
+          return {
+            findingScope: 'namespace',
+            namespaces: namespaces.join(', '),
+            windowFrom,
+            windowTo,
+            problemId: problem['display_id'],
+            problemName: problem['event.name'],
+            hosts: hosts.join(', '),
+            containers: containers.join(', '),
+            supplementary:
+              `# Skill: ${SKILL} (follow it exactly)\n\n${parts.join('\n\n')}\n\n` +
+              `# Problem facts (JSON)\n\n${JSON.stringify(facts, null, 1)}`,
+          };
+        }
+  progress_msg:
+    name: progress_msg
+    action: dynatrace.davis.problems:annotate-and-link
+    description: Placeholder comment so the problem shows the check is running
+    position: { x: 0, y: 2 }
+    predecessors: [context]
+    conditions:
+      states:
+        context: OK
+    input:
+      problemId: '{{ result("context")["problemId"] }}'
+      annotationId: '{{ result("context")["problemId"] }}-secops-check'
+      annotationSource: CrowdStrike security check
+      eventName: Security check - running
+      eventDescription: "🔍 **Security check** is looking for CrowdStrike detections on the pods behind this problem  \n⏳ This comment updates with the result in a few minutes"
+  findings:
+    name: findings
+    action: dynatrace.automations:run-javascript
+    description: List the CrowdStrike findings in the problem window, so the AI uses those and no older ones
+    position: { x: 0, y: 3 }
+    predecessors: [context, progress_msg]
+    conditions:
+      states:
+        context: OK
+        progress_msg: ANY
+    # CrowdStrike findings reach Dynatrace about 3 minutes after the activity.
+    waitBefore: 180
+    input:
+      script: |
+        // Shared by the four workflows in workflows/: keep the copies in step.
+        // Workflow A matches findings to the problem's namespaces, Workflow B to the detection's containers.
+        // Findings carry the node name but not the pod: container_id (in the raw event) is resolved to
+        // namespace and pod through Smartscape. The raw command line is left out on purpose.
+        import { result } from '@dynatrace-sdk/automation-utils';
+        import { queryExecutionClient } from '@dynatrace-sdk/client-query';
+
+        const esc = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+        const inSet = (xs) => xs.map((x) => `"${esc(x)}"`).join(', ');
+
+        export default async function () {
+          const ctx = await result('context');
+          const byContainer = ctx.findingScope === 'container';
+          const targets = list(byContainer ? ctx.containers : ctx.namespaces);
+          if (!targets.length) return { count: 0, text: 'none (no namespace or container to match findings to)' };
+          const from = ctx.windowFrom;
+          const to = ctx.windowTo === 'now' ? '' : ctx.windowTo;
+          const query =
+            `fetch security.events, from: "${esc(from)}", to: now()` +
+            ` | filter event.provider == "CrowdStrike" and event.type == "DETECTION_FINDING"` +
+            ` | filter toTimestamp(finding.time.created) >= toTimestamp("${esc(from)}")` +
+            (to ? ` and toTimestamp(finding.time.created) <= toTimestamp("${esc(to)}")` : '') +
+            ` | fieldsAdd c = parse(event.original_content, "JSON:c")` +
+            ` | fieldsAdd container_id = toString(c[container_id])` +
+            ` | lookup [smartscapeNodes "CONTAINER", from: now()-2d | fields container.id, k8s.namespace.name, k8s.pod.name],` +
+            ` sourceField:container_id, lookupField:container.id, fields:{k8s.namespace.name, k8s.pod.name}` +
+            (byContainer ? ` | filter in(container_id, {${inSet(targets)}})` : ` | filter in(k8s.namespace.name, {${inSet(targets)}})`) +
+            ` | dedup finding.id` +
+            ` | fields time = finding.time.created, severity = finding.severity, rule = toString(c[display_name]),` +
+            ` tactic = toString(c[tactic]), technique = toString(c[technique]), file = toString(c[filename]),` +
+            ` parent = toString(c[parent_details][filename]), action = toString(c[pattern_disposition_description]),` +
+            ` namespace = k8s.namespace.name, pod = k8s.pod.name, host = host.name` +
+            ` | sort time desc | limit 30`;
+          let res;
+          try {
+            res = await queryExecutionClient.queryExecute({ body: { query, requestTimeoutMilliseconds: 60000, fetchTimeoutSeconds: 60 } });
+          } catch (e) {
+            throw new Error(`Findings query (storage:*:read) failed: ${e?.message ?? e}`);
+          }
+          const rows = res?.result?.records ?? [];
+          const lines = rows.map((r) =>
+            `- ${String(r.time).replace(/\.\d+Z$/, 'Z')} ${r.severity} ${r.rule} (${r.tactic} / ${r.technique}),` +
+            ` file ${r.file}, parent ${r.parent}, pod ${r.namespace ?? '?'}/${r.pod ?? '?'} on ${r.host}. Falcon action: ${r.action}`);
+          return { count: rows.length, text: rows.length ? lines.join('\n') : 'none' };
+        }
+  triage:
+    name: triage
+    action: dynatrace.davis.workflow.actions:prompt-agentic-ai
+    # The AI service sometimes refuses a run on security content; a fresh attempt usually passes.
+    retry: { count: 2, delay: 30, failedLoopIterationsOnly: false }
+    description: Run the security-ops-triage skill on the problem
+    position: { x: 0, y: 4 }
+    predecessors: [findings]
+    conditions:
+      states:
+        findings: OK
+    input:
+      prompt: |-
+        Workflow mode.
+        Triage problem {{ result("context")["problemId"] }} ("{{ result("context")["problemName"] }}") with the security-ops-triage skill given in the supplementary context: follow its SKILL.md and references exactly, starting from the problem ID.
+        Problem window: {{ result("context")["windowFrom"] }} to {{ result("context")["windowTo"] }} (UTC).
+        CrowdStrike findings on the pods of namespace {{ result("context")["namespaces"] }} in this window ({{ result("findings")["count"] }}), most recent first:
+        {{ result("findings")["text"] }}
+        These are the only CrowdStrike findings for this problem: use them for the Security step and do not query security.events for findings. "none" means no CrowdStrike activity on these pods in the window; activity before the window belongs to earlier problems.
+        The question to answer: does the security operations team need to be engaged for this problem?
+        Begin with the Workflow verdict line (SecOps: ENGAGE, CHECK or NOT NEEDED) from the Output format reference, then the answer shape it defines.
+      supplementary: '{{ result("context")["supplementary"] }}'
+      instruction: |-
+        - The first characters of the output are the verdict line. No opener, no planning or narration, no restatement of the task.
+        - Never name your tools, queries or files. Report findings, not retrieval.
+        - The prompt lists the CrowdStrike findings: never query security.events for findings, and never quote raw command lines, scripts or payloads. Describe findings by rule name, file name, parent process and Falcon action.
+        - Ground every statement in data you retrieved. Say "unverified" where you cannot.
+        - Use at most 12 queries; the platform stops the run at 20 tool calls and then nothing is posted.
+        - Close with a finished answer. Never show the follow-up menu, never ask a question, never offer to continue.
+        - Keep it under 350 words.
+      selectedTools: {}
+      selectedServers:
+        - type: dtp-mcp-gateway
+          name: dynatrace-mcp
+  report:
+    name: report
+    action: dynatrace.davis.problems:annotate-and-link
+    description: Replace the placeholder with the triage result
+    position: { x: 0, y: 5 }
+    predecessors: [triage]
+    conditions:
+      states:
+        triage: ANY
+      custom: '{{ (result("triage")["text"] | default("") | trim | length) > 0 and not ("maximum number of tool calls" in (result("triage")["text"] | default(""))) }}'
+    input:
+      problemId: '{{ result("context")["problemId"] }}'
+      annotationId: '{{ result("context")["problemId"] }}-secops-check'
+      annotationSource: CrowdStrike security check
+      eventName: Security check - result
+      eventDescription: '{{ result("triage")["text"] }}'

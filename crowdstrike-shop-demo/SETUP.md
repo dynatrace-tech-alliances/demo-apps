@@ -69,6 +69,9 @@ progress. They read the CrowdStrike findings that the extension ingests into `se
 **Dynatrace Assist skill.** Add `security-ops-triage` to the Knowledge Base: see
 [dynatrace-skills/README.md](dynatrace-skills/README.md) (build the zip, upload it).
 
+**Agentic workflows (optional).** A CrowdStrike detection detector and two workflows that run the
+skill on every problem and comment the answer on it: see [workflows/README.md](workflows/README.md).
+
 ### Optional: Davis alert (opens a Dynatrace problem)
 
 `app/shop-failure-detector.json.template` is a static-threshold detector: failures above 30 per minute
