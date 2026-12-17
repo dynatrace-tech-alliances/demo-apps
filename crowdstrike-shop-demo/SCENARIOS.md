@@ -4,7 +4,7 @@ One picture per scenario: what is running, what goes wrong, and what each tool s
 
 ## 1. Security event disguised as an app problem
 
-Someone gets a shell in the pod and burns the CPU. Falcon kills the miner launcher, so it sounds handled, but customers are still failing.
+Someone gets a shell in the pod and burns the CPU. Falcon detects the miner-style launcher (with the detect-only policy it is not killed; with a prevention policy it is, and it sounds handled), but customers are failing either way: the CPU burn is a separate process.
 
 ```mermaid
 sequenceDiagram
@@ -31,7 +31,7 @@ sequenceDiagram
   rect rgb(255,225,225)
     Note over Pod,CS: Falcon reacts
     Pod-->>CS: process events
-    CS->>Pod: kills the miner-style launcher
+    CS->>Pod: detects the miner-style launcher (killed only with prevention)
     CS-->>DT: 2 High detections + Medium drift alert (1-2 min)
   end
   rect rgb(255,245,200)
@@ -43,7 +43,7 @@ sequenceDiagram
   end
   rect rgb(225,235,255)
     Note over CS,Ops: Together
-    Ops->>CS: threat? yes, miner killed
+    Ops->>CS: threat? yes, miner-style command
     Ops->>DT: impact? still failing
     Note over CS,DT: join on the pod: PodId = k8s.pod.uid
   end
@@ -76,7 +76,7 @@ sequenceDiagram
     Note over Pres,Pod: Simulated attack, on every new pod
     Pres->>Pod: ./demo.sh outage
     Pod->>Pod: copies shell to /tmp/svc-helper
-    Pod->>Pod: writes 450 MB to /tmp (limit is 300 MB)
+    Pod->>Pod: writes 2.1 GB to /tmp (limit is 2 GiB)
     Pod-->>Pod: pod evicted, replacement pod starts
     Pres->>Pod: script repeats it on the replacement pod (5 min)
   end
