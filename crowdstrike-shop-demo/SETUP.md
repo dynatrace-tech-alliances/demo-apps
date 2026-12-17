@@ -72,6 +72,15 @@ progress. They read the CrowdStrike findings that the extension ingests into `se
 **Agentic workflows (optional).** A CrowdStrike detection detector and two workflows that run the
 skill on every problem and comment the answer on it: see [workflows/README.md](workflows/README.md).
 
+### Optional: scheduled scenarios
+
+To keep fresh problems and workflow comments in the tenant, run the scenarios on a schedule in both
+namespaces with Kubernetes CronJobs: see [runner/README.md](runner/README.md).
+
+If you build the shop on another node than `aks-nodepool1-14451415-vmss000000`, change that node name
+in two places: the `host.name` filter in `alerting/crowdstrike-detection-detector.yaml` and the
+`NotIn` node rule in `runner/cronjobs.yaml`.
+
 ### Optional: Davis alert (opens a Dynatrace problem)
 
 `app/shop-failure-detector.json.template` is a static-threshold detector: failures above 30 per minute
