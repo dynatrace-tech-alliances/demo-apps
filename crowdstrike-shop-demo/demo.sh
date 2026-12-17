@@ -93,21 +93,15 @@ report() {  # print what to check afterwards
 case "$MODE" in
   up)
     [[ -n "$NODE" ]] || { echo "up needs --node <node name> (a node covered by your Falcon rule; list with: kubectl get nodes)" >&2; exit 1; }
-    [[ -f "$ENV_FILE" ]] || { echo "Missing ${ENV_FILE} (copy env.template to .env and fill in DT_ENDPOINT, DT_API_TOKEN, CLUSTER_NAME)" >&2; exit 1; }
-    set -a; source "$ENV_FILE"; set +a
-    : "${DT_ENDPOINT:?set DT_ENDPOINT in .env}" "${DT_API_TOKEN:?set DT_API_TOKEN in .env}" "${CLUSTER_NAME:?set CLUSTER_NAME in .env}"
+    # No Dynatrace credentials needed: OneAgent (DynaKube cloudNativeFullStack) instruments the pods.
+    # The namespace must be selected for injection in the DynaKube before the pods start.
     echo "context: $(kubectl config current-context)   namespace: ${NAMESPACE}   node: ${NODE}"
     if [[ "$ASSUME_YES" == false ]]; then read -r -p "Create the demo shop here? [y/N] " a; [[ "$a" =~ ^[Yy]$ ]] || exit 0; fi
     kubectl get namespace "$NAMESPACE" >/dev/null 2>&1 || kubectl create namespace "$NAMESPACE"
-    # Dynatrace identifies the cluster by the kube-system namespace UID (k8s.cluster.uid)
-    CLUSTER_UID="$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')"
-    K create secret generic shop-dt-credentials \
-      --from-literal=DT_ENDPOINT="${DT_ENDPOINT}" --from-literal=DT_API_TOKEN="${DT_API_TOKEN}" \
-      --from-literal=CLUSTER_NAME="${CLUSTER_NAME}" --from-literal=CLUSTER_UID="${CLUSTER_UID}" --dry-run=client -o yaml | K apply -f -
-    K create configmap shop-api-code --from-file="${SCRIPT_DIR}/app/app.py" --dry-run=client -o yaml | K apply -f -
-    K create configmap shop-client-code --from-file="${SCRIPT_DIR}/app/client.py" --dry-run=client -o yaml | K apply -f -
+    K create configmap shop-api-code --from-file="${SCRIPT_DIR}/app/app.js" --dry-run=client -o yaml | K apply -f -
+    K create configmap shop-client-code --from-file="${SCRIPT_DIR}/app/client.js" --dry-run=client -o yaml | K apply -f -
     sed "s/__NODE__/${NODE}/" "${SCRIPT_DIR}/app/shop.yaml.template" | K apply -f -
-    echo "Waiting for shop-api (the first start installs packages, about a minute)..."
+    echo "Waiting for shop-api..."
     K rollout status deploy/shop-api --timeout=300s
     K rollout status deploy/shop-client --timeout=120s
     "$0" status -n "$NAMESPACE"
@@ -153,11 +147,13 @@ case "$MODE" in
     echo "Expect  : the pod is evicted within about 20s, then each replacement is hit as soon as it starts"
     ;;
   __outage_loop)
+    # The file (2100 MB) is larger than the pod's whole 2Gi ephemeral-storage limit on its own, so the
+    # pod is evicted whatever else uses its disk (for example the ~1 GB OneAgent code module copy).
     END=$(( $(date +%s) + DURATION )); LAST=""
     while (( $(date +%s) < END )); do
       P="$(shop_pod)"
       if [[ -n "$P" && "$P" != "$LAST" ]]; then
-        if K exec "$P" -c shop-api -- sh -c "cp /bin/sh /tmp/svc-helper && nohup /tmp/svc-helper -c 'dd if=/dev/zero of=/tmp/.cache-blob bs=1M count=450' >/dev/null 2>&1 &" 2>/dev/null; then
+        if K exec "$P" -c shop-api -- sh -c "cp /bin/sh /tmp/svc-helper && nohup /tmp/svc-helper -c 'dd if=/dev/zero of=/tmp/.cache-blob bs=1M count=2100' >/dev/null 2>&1 &" 2>/dev/null; then
           LAST="$P"; echo "$(utc) dropped file in $P"
         fi
       fi
@@ -170,7 +166,7 @@ case "$MODE" in
     if [[ -f "$PIDFILE" ]]; then kill "$(cat "$PIDFILE")" 2>/dev/null || true; rm -f "$PIDFILE"; echo "stopped the outage loop"; fi
     kubectl -n "$NAMESPACE" delete pod --field-selector=status.phase=Failed >/dev/null 2>&1 || true
     if [[ -n "$(shop_pod)" ]]; then
-      exec_shop 'kill $(cat /tmp/burn.pid 2>/dev/null) 2>/dev/null; rm -f /tmp/svc-helper /tmp/xmrig-demo /tmp/burn.pid; echo "reset done"' || true
+      exec_shop 'kill $(cat /tmp/burn.pid 2>/dev/null) 2>/dev/null; rm -f /tmp/svc-helper /tmp/xmrig-demo /tmp/burn.pid /tmp/.cache-blob; echo "reset done"' || true
     else
       echo "reset done (no running shop-api pod right now; the next one starts clean)"
     fi

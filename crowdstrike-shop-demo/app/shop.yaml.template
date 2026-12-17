@@ -1,6 +1,7 @@
-# Demo shop: shop-api (instrumented, pinned to the Falcon-covered node) and shop-client (load).
-# Rendered by demo.sh: __NODE__ is replaced. The Dynatrace credentials come from the
-# shop-dt-credentials secret that demo.sh creates; nothing secret is in this file.
+# Demo shop: shop-api (pinned to the Falcon-covered node) and shop-client (load).
+# Rendered by demo.sh: __NODE__ is replaced. Node.js with built-in modules only, code from a ConfigMap.
+# Dynatrace OneAgent instruments both pods automatically when the namespace is selected for injection
+# in the DynaKube (cloudNativeFullStack); the apps themselves carry no Dynatrace or OTel settings.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,36 +20,14 @@ spec:
         kubernetes.io/hostname: __NODE__
       containers:
       - name: shop-api
-        image: python:3.12-slim
-        command: ["sh", "-c"]
-        args:
-        - >-
-          pip install -q --no-cache-dir flask opentelemetry-distro opentelemetry-exporter-otlp-proto-http &&
-          opentelemetry-bootstrap -a install &&
-          exec opentelemetry-instrument python /app/app.py
+        image: node:22-slim
+        command: ["node", "/app/app.js"]
         ports: [{containerPort: 8080}]
         env:
-        - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
-        - {name: POD_UID, valueFrom: {fieldRef: {fieldPath: metadata.uid}}}
-        - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
-        - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
-        - {name: CLUSTER_NAME, valueFrom: {secretKeyRef: {name: shop-dt-credentials, key: CLUSTER_NAME}}}
-        - {name: CLUSTER_UID, valueFrom: {secretKeyRef: {name: shop-dt-credentials, key: CLUSTER_UID}}}
         - {name: CHECKOUT_DEADLINE_SECONDS, value: "0.05"}
-        - {name: PIP_ROOT_USER_ACTION, value: ignore}
-        - {name: PIP_DISABLE_PIP_VERSION_CHECK, value: "1"}
-        - {name: DT_API_TOKEN, valueFrom: {secretKeyRef: {name: shop-dt-credentials, key: DT_API_TOKEN}}}
-        - {name: OTEL_EXPORTER_OTLP_ENDPOINT, valueFrom: {secretKeyRef: {name: shop-dt-credentials, key: DT_ENDPOINT}}}
-        - {name: OTEL_EXPORTER_OTLP_HEADERS, value: "Authorization=Api-Token $(DT_API_TOKEN)"}
-        - {name: OTEL_SERVICE_NAME, value: "shop-api"}
-        - {name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.pod.name=$(POD_NAME),k8s.pod.uid=$(POD_UID),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),k8s.cluster.uid=$(CLUSTER_UID),k8s.cluster.name=$(CLUSTER_NAME),k8s.deployment.name=shop-api,k8s.container.name=shop-api"}
-        - {name: OTEL_TRACES_EXPORTER, value: otlp_proto_http}
-        - {name: OTEL_METRICS_EXPORTER, value: otlp_proto_http}
-        - {name: OTEL_LOGS_EXPORTER, value: "none"}
-        - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf}
         resources:
           requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 1500Mi}
-          limits: {cpu: 250m, memory: 256Mi, ephemeral-storage: 2Gi}
+          limits: {cpu: 250m, memory: 384Mi, ephemeral-storage: 2Gi}
         startupProbe:
           httpGet: {path: /health, port: 8080}
           periodSeconds: 5
@@ -86,34 +65,11 @@ spec:
       automountServiceAccountToken: false
       containers:
       - name: client
-        image: python:3.12-slim
-        command: ["sh", "-c"]
-        args:
-        - >-
-          pip install -q --no-cache-dir requests opentelemetry-distro opentelemetry-exporter-otlp-proto-http &&
-          opentelemetry-bootstrap -a install &&
-          exec opentelemetry-instrument python /app/client.py
-        env:
-        - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
-        - {name: POD_UID, valueFrom: {fieldRef: {fieldPath: metadata.uid}}}
-        - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
-        - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
-        - {name: CLUSTER_NAME, valueFrom: {secretKeyRef: {name: shop-dt-credentials, key: CLUSTER_NAME}}}
-        - {name: CLUSTER_UID, valueFrom: {secretKeyRef: {name: shop-dt-credentials, key: CLUSTER_UID}}}
-        - {name: PIP_ROOT_USER_ACTION, value: ignore}
-        - {name: PIP_DISABLE_PIP_VERSION_CHECK, value: "1"}
-        - {name: DT_API_TOKEN, valueFrom: {secretKeyRef: {name: shop-dt-credentials, key: DT_API_TOKEN}}}
-        - {name: OTEL_EXPORTER_OTLP_ENDPOINT, valueFrom: {secretKeyRef: {name: shop-dt-credentials, key: DT_ENDPOINT}}}
-        - {name: OTEL_EXPORTER_OTLP_HEADERS, value: "Authorization=Api-Token $(DT_API_TOKEN)"}
-        - {name: OTEL_SERVICE_NAME, value: "shop-client"}
-        - {name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.pod.name=$(POD_NAME),k8s.pod.uid=$(POD_UID),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),k8s.cluster.uid=$(CLUSTER_UID),k8s.cluster.name=$(CLUSTER_NAME),k8s.deployment.name=shop-client,k8s.container.name=client"}
-        - {name: OTEL_TRACES_EXPORTER, value: otlp_proto_http}
-        - {name: OTEL_METRICS_EXPORTER, value: otlp_proto_http}
-        - {name: OTEL_LOGS_EXPORTER, value: "none"}
-        - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf}
+        image: node:22-slim
+        command: ["node", "/app/client.js"]
         resources:
           requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 1500Mi}
-          limits: {cpu: 200m, memory: 160Mi, ephemeral-storage: 2Gi}
+          limits: {cpu: 200m, memory: 256Mi, ephemeral-storage: 2Gi}
         volumeMounts:
         - {name: code, mountPath: /app}
       volumes:
