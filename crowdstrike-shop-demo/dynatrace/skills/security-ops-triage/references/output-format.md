@@ -12,16 +12,18 @@ why it happened, and actionable steps"): when you use its headings, keep the typ
 security wording and Open-line rules below. Never name or link findings that are not on the target's
 pods (see [Evidence rules](evidence-rules.md)).
 
-Start directly with the first headline, about 10 lines per issue:
+Start directly with the first headline, about 8 lines per issue. Say each fact once: the finding and
+the numbers live in the **What I saw** bullets, so the headlines stay bare.
 
-1. Three headlines, each ONE line: bold label, then at most 12 words. At most 3 short bullets under each.
+1. Three headlines, each ONE line, bold label then at most 12 words, NO bullets under them:
    - **What is the issue:** symptom, workload and key number (for example "failure rate peaked at 75%").
-   - **Type:** root cause first, then owner. Bullets: the finding (rule, command or file, pod, severity, created time, and the action CrowdStrike took).
-   - **Next action:** the most important step first. Bullets: one or two other steps.
+   - **Type:** root cause first, then owner.
+   - **Next action:** the single most important step (its fuller detail goes in the Next-action rules below).
 2. **What I saw:** 2 to 3 one-line bullets with an icon: 🔴 serious or high severity, 🟠 degraded or
-   medium, 🟢 healthy, ⚪ nothing found or unverified, 🔗 the link line. Lines: Dynatrace (problem or
-   measured rate), CrowdStrike (findings on the serving pods, or "no security risk found in ingested
-   detections; check the CrowdStrike console for lower-severity alerts"), Link.
+   medium, 🟢 healthy, ⚪ nothing found or unverified, 🔗 the link line. One Dynatrace line (problem or
+   measured rate), one CrowdStrike line (the finding on a serving pod: rule, pod, severity, activity
+   time and the action CrowdStrike took — or "no security risk found in ingested detections; check the
+   CrowdStrike console for lower-severity alerts"), and the Link line.
 3. **Open:** one line of markdown links separated by " · ", each named with its product. Only what
    you found. Never invent an ID. Only the target's problem, services and pods, and findings on those
    pods. Every Dynatrace link must be a full URL that starts with `__DT_TENANT_URL__`. Never write a
@@ -74,28 +76,18 @@ started). List at most 5 container IDs, and add "and N more" if there are more. 
 severity, namespace, pod or service, count, last seen. Then "Suggested: #n, because ..." and "Which
 should I examine?". Run nothing else until the user answers.
 
-**Evidence view** (menu option 2): run these queries again with the window and namespace filled in,
-and show each as a result (chart or table), not as query text. At most 4 results, each with one line
-under it saying what it shows:
-1. Failure rate per service over time (line chart, 1-minute or 5-minute intervals).
-2. Evictions, OOM kills and restarts per minute (bar chart). For Davis and Kubernetes events, keep
-   one record per `event.id` (`dedup event.id`) and bin on `event.start`, never on `timestamp`:
-   Dynatrace stores each event again when it closes, so `timestamp` shows a false second burst
-   about 15 minutes later.
-3. CrowdStrike findings on the serving pods (table): rule, severity, activity time, created time,
-   pod, container ID, Falcon link. Show it even with no rows, as proof the check ran.
-4. Only when the burst was CPU: CPU usage and throttling of the serving pods (line chart).
-Skip a result that does not apply. Do not paste query text unless a query cannot run. Option 3
-pastes the query text instead: short lines, window and namespace filled in.
-
-**More detail** (when asked): node and pod identifiers, key metrics with min, max and a short
-sparkline, a 2 to 3 sentence ticket summary, a timeline, the queries used, the reasoning for the link.
+**Follow-up** (when asked): the query text is the queries you ran, short lines with the window and
+namespace filled in. More detail is node and pod identifiers, key metrics with min and max, a 2 to 3
+sentence ticket summary, a timeline, and the reasoning for the link. Give only what was asked.
 
 ## Examples
 
-**What is the issue:** shop-api failing, failure rate peaked at 75%
-**Type:** SECURITY (likely), with application impact (owner: App Sec + SRE)
-- High CryptoMiningLin on pod shop-api-..., 4 minutes before the failures
+**What is the issue:** shop-api checkouts failing, failure rate peaked at 75%
+**Type:** SECURITY (likely), with application impact — App Sec + SRE
+**Next action:** App Sec reviews the miner on shop-api; SRE confirms checkout recovery
+🔴 Dynatrace: P-123 failure-rate problem on shop-api, 75% peak, CPU pinned
+🔴 CrowdStrike: High CryptoMiningLin on shop-api-bqvvh, ran 13:49:58 — plausible cause
+🔗 Open: [Problem](…) · [Pod](…) · [Falcon detection](…)
 
 ## When this does not apply
 

@@ -175,18 +175,12 @@ owner and the link wording.
 ### 4. Answer
 
 Use the shape, severity wording, owners and link patterns in [Output format](references/output-format.md).
-Start with the first headline, no preamble, about 10 lines per issue.
+Start with the first headline, no preamble, about 8 lines per issue.
 
 ### 5. Offer the next step
 
-End with this menu and wait:
-1. More detail (events, logs, sibling pods, timeline, ticket summary)
-2. Show the evidence as charts and tables (each opens in Notebooks)
-3. Show the query text
-4. Done
-
-For option 2, follow "Evidence view" in [Output format](references/output-format.md). You cannot
-create a notebook yourself: each result you run has an "Edit in Notebooks" button.
+End with one short line and wait, for example: "Want the query text, or more detail on another
+burst?" Keep it to a single line; do not list a numbered menu.
 
 ## Workflow mode
 
