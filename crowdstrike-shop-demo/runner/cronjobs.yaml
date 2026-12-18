@@ -10,7 +10,7 @@
 #   drift    (Falcon High, no app impact)    -> Workflow B NO
 #   degrade  (app failures, no Falcon)       -> Workflow A NOT NEEDED
 #   outage   (disk fill, evictions, 300 s)   -> Workflow A CHECK
-# security-demo-node: attack 00:00, drift 00:30, degrade 01:00, outage 01:30, attack 02:00 ...
+# security-demo: attack 00:00, drift 00:30, degrade 01:00, outage 01:30, attack 02:00 ...
 # The runner lives in its own namespace "demo-runner" (not security-demo*, so Workflow A ignores it).
 apiVersion: v1
 kind: Namespace
@@ -23,12 +23,12 @@ metadata:
   name: demo-runner
   namespace: demo-runner
 ---
-# What demo.sh scenarios (and status) need in security-demo-node: find the shop-api pod, exec into it, delete Failed pods (reset).
+# What demo.sh scenarios (and status) need in security-demo: find the shop-api pod, exec into it, delete Failed pods (reset).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: demo-runner
-  namespace: security-demo-node
+  namespace: security-demo
 rules:
   - apiGroups: [""]
     resources: [pods]
@@ -48,7 +48,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: demo-runner
-  namespace: security-demo-node
+  namespace: security-demo
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -63,7 +63,7 @@ kind: CronJob
 metadata:
   name: oneagent-attack
   namespace: demo-runner
-  labels: { app: demo-runner, target: security-demo-node, scenario: attack }
+  labels: { app: demo-runner, target: security-demo, scenario: attack }
 spec:
   schedule: "0 0-22/2 * * *"
   timeZone: America/New_York
@@ -80,7 +80,7 @@ spec:
         metadata:
           # The runner is plain kubectl: no OneAgent injection needed.
           annotations: { oneagent.dynatrace.com/inject: "false", dynatrace.com/inject: "false" }
-          labels: { app: demo-runner, target: security-demo-node, scenario: attack }
+          labels: { app: demo-runner, target: security-demo, scenario: attack }
         spec:
           serviceAccountName: demo-runner
           restartPolicy: Never
@@ -97,7 +97,7 @@ spec:
           containers:
             - name: run
               image: alpine/k8s:1.36.5
-              command: [bash, -c, "/scripts/demo.sh attack -n security-demo-node"]
+              command: [bash, -c, "/scripts/demo.sh attack -n security-demo"]
               resources:
                 requests: { cpu: 10m, memory: 32Mi }
                 limits: { cpu: 200m, memory: 128Mi }
@@ -112,7 +112,7 @@ kind: CronJob
 metadata:
   name: oneagent-drift
   namespace: demo-runner
-  labels: { app: demo-runner, target: security-demo-node, scenario: drift }
+  labels: { app: demo-runner, target: security-demo, scenario: drift }
 spec:
   schedule: "30 0-22/2 * * *"
   timeZone: America/New_York
@@ -129,7 +129,7 @@ spec:
         metadata:
           # The runner is plain kubectl: no OneAgent injection needed.
           annotations: { oneagent.dynatrace.com/inject: "false", dynatrace.com/inject: "false" }
-          labels: { app: demo-runner, target: security-demo-node, scenario: drift }
+          labels: { app: demo-runner, target: security-demo, scenario: drift }
         spec:
           serviceAccountName: demo-runner
           restartPolicy: Never
@@ -146,7 +146,7 @@ spec:
           containers:
             - name: run
               image: alpine/k8s:1.36.5
-              command: [bash, -c, "/scripts/demo.sh drift -n security-demo-node"]
+              command: [bash, -c, "/scripts/demo.sh drift -n security-demo"]
               resources:
                 requests: { cpu: 10m, memory: 32Mi }
                 limits: { cpu: 200m, memory: 128Mi }
@@ -161,7 +161,7 @@ kind: CronJob
 metadata:
   name: oneagent-degrade
   namespace: demo-runner
-  labels: { app: demo-runner, target: security-demo-node, scenario: degrade }
+  labels: { app: demo-runner, target: security-demo, scenario: degrade }
 spec:
   schedule: "0 1-23/2 * * *"
   timeZone: America/New_York
@@ -178,7 +178,7 @@ spec:
         metadata:
           # The runner is plain kubectl: no OneAgent injection needed.
           annotations: { oneagent.dynatrace.com/inject: "false", dynatrace.com/inject: "false" }
-          labels: { app: demo-runner, target: security-demo-node, scenario: degrade }
+          labels: { app: demo-runner, target: security-demo, scenario: degrade }
         spec:
           serviceAccountName: demo-runner
           restartPolicy: Never
@@ -195,7 +195,7 @@ spec:
           containers:
             - name: run
               image: alpine/k8s:1.36.5
-              command: [bash, -c, "/scripts/demo.sh degrade -n security-demo-node -d 300"]
+              command: [bash, -c, "/scripts/demo.sh degrade -n security-demo -d 300"]
               resources:
                 requests: { cpu: 10m, memory: 32Mi }
                 limits: { cpu: 200m, memory: 128Mi }
@@ -210,7 +210,7 @@ kind: CronJob
 metadata:
   name: oneagent-outage
   namespace: demo-runner
-  labels: { app: demo-runner, target: security-demo-node, scenario: outage }
+  labels: { app: demo-runner, target: security-demo, scenario: outage }
 spec:
   schedule: "30 1-23/2 * * *"
   timeZone: America/New_York
@@ -227,7 +227,7 @@ spec:
         metadata:
           # The runner is plain kubectl: no OneAgent injection needed.
           annotations: { oneagent.dynatrace.com/inject: "false", dynatrace.com/inject: "false" }
-          labels: { app: demo-runner, target: security-demo-node, scenario: outage }
+          labels: { app: demo-runner, target: security-demo, scenario: outage }
         spec:
           serviceAccountName: demo-runner
           restartPolicy: Never
@@ -244,7 +244,7 @@ spec:
           containers:
             - name: run
               image: alpine/k8s:1.36.5
-              command: [bash, -c, "/scripts/demo.sh __outage_loop -n security-demo-node -d 300; /scripts/demo.sh reset -n security-demo-node"]
+              command: [bash, -c, "/scripts/demo.sh __outage_loop -n security-demo -d 300; /scripts/demo.sh reset -n security-demo"]
               resources:
                 requests: { cpu: 10m, memory: 32Mi }
                 limits: { cpu: 200m, memory: 128Mi }

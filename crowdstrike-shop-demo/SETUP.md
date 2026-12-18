@@ -25,25 +25,24 @@ spec:
     cloudNativeFullStack:
       namespaceSelector:
         matchLabels:
-          kubernetes.io/metadata.name: security-demo-node
+          kubernetes.io/metadata.name: security-demo
 ```
 
-If the pods were already running, restart them after changing it (`kubectl -n security-demo-node rollout restart deploy`).
+If the pods were already running, restart them after changing it (`kubectl -n security-demo rollout restart deploy`).
 
 **Faster CPU events.** By default Dynatrace raises CPU usage and throttling events only after 10 of
 15 (usage) or 20 of 30 (throttling) minutes, longer than a scenario runs. Add a namespace-level
 override (settings schema `builtin:anomaly-detection.kubernetes.workload`, in the Kubernetes app's
-anomaly detection settings) on the `security-demo-node` namespace
+anomaly detection settings) on the `security-demo` namespace
 (create the namespace first with `./demo.sh up`, then wait a few minutes for it to appear), and set
 **High CPU usage** (90%) and **High CPU throttling** (100%) to 3 of 5 minutes. Leave the rest at the defaults.
 
 ```bash
 kubectl get nodes                                               # pick the node your Falcon rule will cover
-./demo.sh up -y --node <node-name> -n security-demo-node        # about 30 seconds; creates the namespace and pods
-./demo.sh status -n security-demo-node                          # pods and the live shop-api pod UID
+./demo.sh up -y --node <node-name>                              # about 30 seconds; creates the namespace and pods
+./demo.sh status                                                # pods and the live shop-api pod UID
 ```
 
-`demo.sh` defaults to the namespace `security-demo`; pass `-n security-demo-node` to every command.
 Let it run healthy for at least an hour, ideally a day, before the first scenario: Davis needs normal traffic
 on new services before it raises a failure-rate problem.
 
@@ -151,7 +150,7 @@ for your Falcon cloud region; `us-2` is the example here:
 
 ## 5. Clean up
 
-- `./demo.sh down -y -n security-demo-node` removes the namespace and pods.
+- `./demo.sh down -y` removes the namespace and pods.
 - Set the correlation rule to inactive (or delete it) when finished: a real-time rule counts toward the
   tenant's limit and keeps alerting on drift on its node.
 - Close or tag the demo alerts in Falcon so they are not mistaken for real findings.

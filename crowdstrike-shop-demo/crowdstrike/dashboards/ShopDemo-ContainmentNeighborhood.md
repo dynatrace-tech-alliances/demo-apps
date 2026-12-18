@@ -53,7 +53,7 @@ scopes tile 8 to one pod; it accepts the pod name or the pod UID.
 
 - **Federated Search connection.** The tiles use the connection name
   `Federated Search - Dynatrace NFR`. If yours is named differently, replace it in the YAML (8 places).
-- **What must be running.** At least one shop namespace (`security-demo-node`) with the runner
+- **What must be running.** At least one shop namespace (`security-demo`) with the runner
   CronJobs or a manual `./demo.sh attack`, so there are fresh detections. Keep astroshop
   (`otel-demo`) running: it is what makes the node's neighborhood interesting. Dynatrace OneAgent
   must run cloudNativeFullStack, since tiles 5 to 8 use its process network data.

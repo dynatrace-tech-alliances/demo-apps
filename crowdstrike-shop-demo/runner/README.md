@@ -1,6 +1,6 @@
 # Scheduled demo scenarios
 
-Kubernetes CronJobs run `demo.sh` in the shop namespace (`security-demo-node`) on a fixed cycle, so Dynatrace always has
+Kubernetes CronJobs run `demo.sh` in the shop namespace (`security-demo`) on a fixed cycle, so Dynatrace always has
 fresh problems and workflow comments to show. No image to build: a stock `alpine/k8s` image runs
 `demo.sh`, mounted from a ConfigMap.
 
@@ -30,7 +30,7 @@ Jobs are kept for 24 hours (last 3 successful and 3 failed per CronJob).
 
 ## What it can do
 
-The `demo-runner` service account (namespace `demo-runner`) may only, in `security-demo-node`:
+The `demo-runner` service account (namespace `demo-runner`) may only, in `security-demo`:
 list, get and delete pods, exec into pods, and read pod logs and deployments. Nothing outside that namespace. Runner pods are excluded from OneAgent injection.
 
 ## Before you leave it on

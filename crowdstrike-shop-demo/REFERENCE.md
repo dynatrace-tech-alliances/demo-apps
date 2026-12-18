@@ -48,7 +48,7 @@ Details behind the demo. Setup is in [SETUP.md](SETUP.md); the presenter narrati
 ```
 fetch spans | filter service.name == "shop-api" and span.kind == "server" | summarize reqs=count(), failed=countIf(request.is_failed == true), p95_ms=percentile(duration, 95)/1000000, by:{t=bin(start_time, 30s)} | sort t asc
 ```
-In the UI: Kubernetes app (namespace `security-demo-node`) for pod CPU and throttling, Services for
+In the UI: Kubernetes app (namespace `security-demo`) for pod CPU and throttling, Services for
 `shop-api` failure rate and response time, Logs for `service.name = "shop-api"`. Data lags 1 to 2 minutes.
 
 ## Troubleshooting
