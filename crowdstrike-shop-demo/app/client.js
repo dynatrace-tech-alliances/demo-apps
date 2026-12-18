@@ -1,4 +1,4 @@
-// Tiny demo storefront client (Node.js port of client.py). Sends about 5 checkouts a second to
+// Tiny demo storefront client. Sends about 5 checkouts a second to
 // shop-api. Synthetic data only. Built-in modules only.
 //
 // OneAgent creates a service only for incoming requests, so each checkout is an incoming request to

@@ -1,18 +1,16 @@
-# Scheduled demo scenarios: runs demo.sh in both shop namespaces on a fixed cycle so the
+# Scheduled demo scenarios: runs demo.sh in the shop namespace on a fixed cycle so the
 # Dynatrace workflows always have fresh problems and comments to show.
 #
 # Apply / update:   ./runner/deploy.sh          (creates the script ConfigMap, then applies this file)
 # Pause all:        ./runner/deploy.sh pause     Resume: ./runner/deploy.sh resume
-# Run one now:      kubectl -n demo-runner create job --from=cronjob/otel-attack manual-$(date +%s)
+# Run one now:      kubectl -n demo-runner create job --from=cronjob/oneagent-attack manual-$(date +%s)
 #
-# Cycle per namespace (2 hours, around the clock every day, America/New_York), one scenario every 30 min:
+# Cycle (2 hours, around the clock every day, America/New_York), one scenario every 30 min:
 #   attack   (Falcon High + app failures)   -> Workflow A ENGAGE, B YES
 #   drift    (Falcon High, no app impact)    -> Workflow B NO
 #   degrade  (app failures, no Falcon)       -> Workflow A NOT NEEDED
 #   outage   (disk fill, evictions, 300 s)   -> Workflow A CHECK
-# security-demo (OpenTelemetry):    attack at :45 of odd hours, drift :15 and degrade :45 of even hours, outage :15 of odd hours
-#                                   (... 23:45 attack, 00:15 drift, 00:45 degrade, 01:15 outage, 01:45 attack ...)
-# security-demo-node (OneAgent):    15 minutes later: attack 00:00, drift 00:30, degrade 01:00, outage 01:30, attack 02:00 ...
+# security-demo-node: attack 00:00, drift 00:30, degrade 01:00, outage 01:30, attack 02:00 ...
 # The runner lives in its own namespace "demo-runner" (not security-demo*, so Workflow A ignores it).
 apiVersion: v1
 kind: Namespace
@@ -24,41 +22,6 @@ kind: ServiceAccount
 metadata:
   name: demo-runner
   namespace: demo-runner
----
-# What demo.sh scenarios (and status) need in security-demo: find the shop-api pod, exec into it, delete Failed pods (reset).
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: demo-runner
-  namespace: security-demo
-rules:
-  - apiGroups: [""]
-    resources: [pods]
-    verbs: [get, list, delete]
-  - apiGroups: [""]
-    resources: [pods/exec]
-    verbs: [create, get]
-  # Read-only, for demo.sh status (troubleshooting).
-  - apiGroups: [""]
-    resources: [pods/log]
-    verbs: [get]
-  - apiGroups: [apps]
-    resources: [deployments]
-    verbs: [get]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: demo-runner
-  namespace: security-demo
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: demo-runner
-subjects:
-  - kind: ServiceAccount
-    name: demo-runner
-    namespace: demo-runner
 ---
 # What demo.sh scenarios (and status) need in security-demo-node: find the shop-api pod, exec into it, delete Failed pods (reset).
 apiVersion: rbac.authorization.k8s.io/v1
@@ -94,202 +57,6 @@ subjects:
   - kind: ServiceAccount
     name: demo-runner
     namespace: demo-runner
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: otel-attack
-  namespace: demo-runner
-  labels: { app: demo-runner, target: security-demo, scenario: attack }
-spec:
-  schedule: "45 1-23/2 * * *"
-  timeZone: America/New_York
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 300
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      activeDeadlineSeconds: 300
-      ttlSecondsAfterFinished: 86400
-      template:
-        metadata:
-          # The runner is plain kubectl: no OneAgent injection needed.
-          annotations: { oneagent.dynatrace.com/inject: "false", dynatrace.com/inject: "false" }
-          labels: { app: demo-runner, target: security-demo, scenario: attack }
-        spec:
-          serviceAccountName: demo-runner
-          restartPolicy: Never
-          # Keep the runner off the demo node: Falcon flags the runner's own bash/kubectl,
-          # and the CrowdStrike detector only watches the demo node.
-          affinity:
-            nodeAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                nodeSelectorTerms:
-                  - matchExpressions:
-                      - key: kubernetes.io/hostname
-                        operator: NotIn
-                        values: [aks-nodepool1-14451415-vmss000000]
-          containers:
-            - name: run
-              image: alpine/k8s:1.36.5
-              command: [bash, -c, "/scripts/demo.sh attack -n security-demo"]
-              resources:
-                requests: { cpu: 10m, memory: 32Mi }
-                limits: { cpu: 200m, memory: 128Mi }
-              volumeMounts:
-                - { name: script, mountPath: /scripts }
-          volumes:
-            - name: script
-              configMap: { name: demo-runner-script, defaultMode: 0755 }
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: otel-drift
-  namespace: demo-runner
-  labels: { app: demo-runner, target: security-demo, scenario: drift }
-spec:
-  schedule: "15 0-22/2 * * *"
-  timeZone: America/New_York
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 300
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      activeDeadlineSeconds: 300
-      ttlSecondsAfterFinished: 86400
-      template:
-        metadata:
-          # The runner is plain kubectl: no OneAgent injection needed.
-          annotations: { oneagent.dynatrace.com/inject: "false", dynatrace.com/inject: "false" }
-          labels: { app: demo-runner, target: security-demo, scenario: drift }
-        spec:
-          serviceAccountName: demo-runner
-          restartPolicy: Never
-          # Keep the runner off the demo node: Falcon flags the runner's own bash/kubectl,
-          # and the CrowdStrike detector only watches the demo node.
-          affinity:
-            nodeAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                nodeSelectorTerms:
-                  - matchExpressions:
-                      - key: kubernetes.io/hostname
-                        operator: NotIn
-                        values: [aks-nodepool1-14451415-vmss000000]
-          containers:
-            - name: run
-              image: alpine/k8s:1.36.5
-              command: [bash, -c, "/scripts/demo.sh drift -n security-demo"]
-              resources:
-                requests: { cpu: 10m, memory: 32Mi }
-                limits: { cpu: 200m, memory: 128Mi }
-              volumeMounts:
-                - { name: script, mountPath: /scripts }
-          volumes:
-            - name: script
-              configMap: { name: demo-runner-script, defaultMode: 0755 }
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: otel-degrade
-  namespace: demo-runner
-  labels: { app: demo-runner, target: security-demo, scenario: degrade }
-spec:
-  schedule: "45 0-22/2 * * *"
-  timeZone: America/New_York
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 300
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      activeDeadlineSeconds: 300
-      ttlSecondsAfterFinished: 86400
-      template:
-        metadata:
-          # The runner is plain kubectl: no OneAgent injection needed.
-          annotations: { oneagent.dynatrace.com/inject: "false", dynatrace.com/inject: "false" }
-          labels: { app: demo-runner, target: security-demo, scenario: degrade }
-        spec:
-          serviceAccountName: demo-runner
-          restartPolicy: Never
-          # Keep the runner off the demo node: Falcon flags the runner's own bash/kubectl,
-          # and the CrowdStrike detector only watches the demo node.
-          affinity:
-            nodeAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                nodeSelectorTerms:
-                  - matchExpressions:
-                      - key: kubernetes.io/hostname
-                        operator: NotIn
-                        values: [aks-nodepool1-14451415-vmss000000]
-          containers:
-            - name: run
-              image: alpine/k8s:1.36.5
-              command: [bash, -c, "/scripts/demo.sh degrade -n security-demo -d 300"]
-              resources:
-                requests: { cpu: 10m, memory: 32Mi }
-                limits: { cpu: 200m, memory: 128Mi }
-              volumeMounts:
-                - { name: script, mountPath: /scripts }
-          volumes:
-            - name: script
-              configMap: { name: demo-runner-script, defaultMode: 0755 }
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: otel-outage
-  namespace: demo-runner
-  labels: { app: demo-runner, target: security-demo, scenario: outage }
-spec:
-  schedule: "15 1-23/2 * * *"
-  timeZone: America/New_York
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 300
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      activeDeadlineSeconds: 600
-      ttlSecondsAfterFinished: 86400
-      template:
-        metadata:
-          # The runner is plain kubectl: no OneAgent injection needed.
-          annotations: { oneagent.dynatrace.com/inject: "false", dynatrace.com/inject: "false" }
-          labels: { app: demo-runner, target: security-demo, scenario: outage }
-        spec:
-          serviceAccountName: demo-runner
-          restartPolicy: Never
-          # Keep the runner off the demo node: Falcon flags the runner's own bash/kubectl,
-          # and the CrowdStrike detector only watches the demo node.
-          affinity:
-            nodeAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                nodeSelectorTerms:
-                  - matchExpressions:
-                      - key: kubernetes.io/hostname
-                        operator: NotIn
-                        values: [aks-nodepool1-14451415-vmss000000]
-          containers:
-            - name: run
-              image: alpine/k8s:1.36.5
-              command: [bash, -c, "/scripts/demo.sh __outage_loop -n security-demo -d 300; /scripts/demo.sh reset -n security-demo"]
-              resources:
-                requests: { cpu: 10m, memory: 32Mi }
-                limits: { cpu: 200m, memory: 128Mi }
-              volumeMounts:
-                - { name: script, mountPath: /scripts }
-          volumes:
-            - name: script
-              configMap: { name: demo-runner-script, defaultMode: 0755 }
 ---
 apiVersion: batch/v1
 kind: CronJob

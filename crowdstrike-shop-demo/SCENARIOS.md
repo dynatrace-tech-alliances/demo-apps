@@ -25,7 +25,7 @@ sequenceDiagram
     Note over Pres,Pod: Simulated attack
     Pres->>Pod: ./demo.sh attack
     Pod->>Pod: copies shell to /tmp/svc-helper
-    Pod->>Pod: miner-style and reverse-shell command lines
+    Pod->>Pod: miner-style command line
     Pod->>Pod: CPU busy loop (5 min)
   end
   rect rgb(255,225,225)
@@ -37,7 +37,7 @@ sequenceDiagram
   rect rgb(255,245,200)
     Note over U,DT: Customers still hurt
     U->>Pod: checkout requests
-    Pod--xU: errors and timeouts (about 70%)
+    Pod--xU: errors and timeouts (about 55%)
     Pod-->>DT: failure rate up, CPU pinned at limit
     DT->>Ops: 2 Davis problems
   end
@@ -128,7 +128,7 @@ sequenceDiagram
     Note over Pres,Pod: Simulated attack, no load
     Pres->>Pod: ./demo.sh drift
     Pod->>Pod: copies a binary to /tmp and runs it once
-    Pod->>Pod: miner-style, reverse-shell and obfuscated command lines
+    Pod->>Pod: miner-style and obfuscated command lines
   end
   rect rgb(255,225,225)
     Note over Pod,CS: Falcon reacts

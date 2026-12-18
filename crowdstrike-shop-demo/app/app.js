@@ -1,4 +1,4 @@
-// Tiny demo checkout API (Node.js port of app.py). Does a fixed amount of CPU work per request so
+// Tiny demo checkout API. Does a fixed amount of CPU work per request so
 // that CPU pressure on the pod shows up as slower and failing checkouts. Synthetic data only.
 // Built-in modules only: no npm install, so it runs on the public node image with the code from a
 // ConfigMap. OneAgent instruments it automatically when the pod is injected.

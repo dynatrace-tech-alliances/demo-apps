@@ -8,7 +8,7 @@ stays in Grail; only the query result comes back.
 
 | File | Purpose |
 |---|---|
-| [Falcon-ContainmentNeighborhood.yaml](Falcon-ContainmentNeighborhood.yaml) | Falcon Next-Gen SIEM dashboard, 8 query tiles and 2 notes |
+| [ShopDemo-ContainmentNeighborhood.yaml](ShopDemo-ContainmentNeighborhood.yaml) | Falcon Next-Gen SIEM dashboard, 8 query tiles and 2 notes |
 
 ## The two stories
 
@@ -64,7 +64,7 @@ scopes tile 8 to one pod; it accepts the pod name or the pod UID.
 ## Upload and test
 
 1. In Falcon, open **Next-Gen SIEM > Dashboards**, choose **Import**, and select
-   `Falcon-ContainmentNeighborhood.yaml`.
+   `ShopDemo-ContainmentNeighborhood.yaml`.
 2. Check that each tile loads. The Dynatrace tiles take a few seconds longer.
 3. Copy a shop-api pod name (or its `target_pod_uid`) from tile 8 into **Pod name or Falcon PodId**,
    choose **Apply**, and check that tile 8 narrows to that pod.

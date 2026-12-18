@@ -11,7 +11,7 @@ You need a Kubernetes cluster with the Falcon sensor installed. The sensor insta
 
 | Story | Together |
 |---|---|
-| Security event disguised as an app problem | Miner killed, but customers still fail. A security incident with a measured blast radius |
+| Security event disguised as an app problem | Miner flagged, and customers still fail. A security incident with a measured blast radius |
 | Security event takes the app down | The eviction loop is a security event; the Medium alerts were the explanation |
 | Alert, no impact | Security, no application impact yet: review, don't page |
 | App degradation, not a security event | Performance problem: the SOC stands down, the SRE owns it |
@@ -49,9 +49,9 @@ The link between the tools is the pod: Falcon's `PodId` equals Dynatrace's `k8s.
 
 | File | Purpose |
 |---|---|
-| [SETUP.md](SETUP.md) | Prerequisites, `.env`, deploy, Falcon rule, dashboards, skills, clean up |
+| [SETUP.md](SETUP.md) | Prerequisites, OneAgent injection, deploy, Falcon rule, dashboards, skills, clean up |
 | [DEMO.md](DEMO.md) | The presenter narrative: what to run, where to look, what to say |
 | [SCENARIOS.md](SCENARIOS.md) | One picture per scenario: what runs, what goes wrong, what each tool sees |
 | [REFERENCE.md](REFERENCE.md) | How scenarios work, verification queries, troubleshooting, open items |
 | [dynatrace/](dynatrace/) | Everything you upload into Dynatrace: dashboard, detectors ([alerting/](dynatrace/alerting/)), [workflows](dynatrace/workflows/README.md) and the Assist triage [skill](dynatrace/skills/README.md) |
-| [crowdstrike/](crowdstrike/) | Everything you import into Falcon: Next-Gen SIEM dashboards, including the [Federated Search dashboard](crowdstrike/dashboards/Falcon-ContainmentNeighborhood.md) |
+| [crowdstrike/](crowdstrike/) | Everything you import into Falcon: Next-Gen SIEM dashboards, including the [Federated Search dashboard](crowdstrike/dashboards/ShopDemo-ContainmentNeighborhood.md) |

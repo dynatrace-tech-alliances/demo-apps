@@ -40,7 +40,7 @@
    "description": "Shop demo scenarios: container drift from /tmp and the correlation rule alerts it raises."
   }
  },
- "name": "Shop Demo - CrowdStrike Falcon Detections Review",
+ "name": "Shop Demo - Falcon Detections",
  "updateFrequency": "never",
  "timeSelector": {},
  "sharedTimeInterval": {

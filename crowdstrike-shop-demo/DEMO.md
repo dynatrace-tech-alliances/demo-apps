@@ -83,8 +83,8 @@ What to expect, measured on a test run:
 **Run:** `./demo.sh attack -d 420` (7 minutes)
 
 **Look for**
-- Falcon: High detections (miner-style, plus a persistence detection from the reverse-shell lines) and the Medium drift alert, all on the shop-api pod. With the detect-only sensor policy the action is "Detection": the process is not killed (the finding says it would have been if prevention were enabled).
-- Dynatrace: failures about 70%, slow responses, CPU pinned on the same pod, two Davis problems.
+- Falcon: High detections (miner-style) and the Medium drift alert, all on the shop-api pod. With the detect-only sensor policy the action is "Detection": the process is not killed (the finding says it would have been if prevention were enabled).
+- Dynatrace: failures about 55%, slow responses, CPU pinned on the same pod, a Davis problem with the CPU events merged in.
 
 **Triage:** App ops: `/demo-dt-triage why is the shop-client service failing?` or Assist `triage P-<id>`.
 Sec ops: `/demo-falcon-triage` with the pasted alert, or Assist `triage security finding on namespace security-demo`.
@@ -119,7 +119,7 @@ To query Dynatrace data from CrowdStrike, use **federated search** in the Falcon
 |---|---|---|---|
 | `degrade` | Nothing. | Failure rate and latency up. | Performance problem. SOC stands down, SRE owns it. |
 | `drift` | Miner-style command on a pod. | Healthy shop. | Security, no application impact yet. Review, don't page. |
-| `attack` | Miner-style process detected (killed only with a prevention policy). A detection to review. | Checkouts failing about 70%. Looks like capacity. | Security incident, plausible cause of the outage. Customers affected now. |
+| `attack` | Miner-style process detected (killed only with a prevention policy). A detection to review. | Checkouts failing about 55%. Looks like capacity. | Security incident, plausible cause of the outage. Customers affected now. |
 | `outage` | Medium alert on every new pod. Easy to leave in the queue. | Pods evicted again and again. Looks like resource limits. | The eviction loop is a security event. |
 
 1. **Each tool answers a different question.** CrowdStrike: what ran, was it blocked. Dynatrace: who is affected, which service, which team.
