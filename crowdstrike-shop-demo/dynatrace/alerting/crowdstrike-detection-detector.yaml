@@ -1,6 +1,6 @@
 # Davis anomaly detector: turns a High or Critical CrowdStrike detection into a Davis problem
 # (CUSTOM_ALERT), one series per node and container, so Workflow B can annotate it.
-# Apply:  dtctl create anomaly-detector -f alerting/crowdstrike-detection-detector.yaml
+# Apply:  dtctl create anomaly-detector -f dynatrace/alerting/crowdstrike-detection-detector.yaml
 # Scope:  only the demo node (where shop-api is pinned by ./demo.sh up --node). The scenario runner
 #         is kept off this node, so its own Falcon detections do not raise problems. If you rebuild
 #         on another node, change host.name here; every new problem starts an AI run in Workflow B.

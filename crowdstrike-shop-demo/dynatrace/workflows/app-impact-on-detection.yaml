@@ -1,19 +1,14 @@
-# Copy of app-impact-on-detection.yaml WITH the error path (get_error_details, error_annotation,
-# propagate_failure): if the AI step fails, the problem comment shows the reason and the run
-# ends in ERROR. Trigger is off; run it by hand to troubleshoot a problem:
-#   dtctl exec workflow <id> --input '{"problem_id":"P-12345"}'
-# Created with:  dtctl create workflow -f workflows/app-impact-on-detection-with-error-handling.yaml
-#
 # Workflow B: on a "CrowdStrike detection on <host>" problem (raised by
-# alerting/crowdstrike-detection-detector.yaml), check whether the host or container has
+# dynatrace/alerting/crowdstrike-detection-detector.yaml), check whether the host or container has
 # application impact (open problems, failures, slowdown, availability) using the
 # security-ops-triage Knowledge Base skill, and post the answer as a problem comment.
 #
-# Created in tfi57463 with:  dtctl create workflow -f workflows/app-impact-on-detection.yaml  (remove the id: line for a new tenant)
-# Update:  dtctl apply -f workflows/app-impact-on-detection.yaml   (after adding the id: line)
+# Created in tfi57463 with:  dtctl create workflow -f dynatrace/workflows/app-impact-on-detection.yaml  (remove the id: line for a new tenant)
+# Update:  dtctl apply -f dynatrace/workflows/app-impact-on-detection.yaml   (after adding the id: line)
+# Demo version: no error path (see app-impact-on-detection-with-error-handling.yaml for the troubleshooting copy).
 # Test without the trigger:  dtctl exec workflow <id> --input '{"problem_id":"P-12345"}'
-id: e204b5f1-f578-4a06-9400-7ba9bc36cac8
-title: CrowdStrike demo - App impact of CrowdStrike detection (with error handling)
+id: 72c37d09-8998-4d65-8592-cd49088e3c8a
+title: CrowdStrike demo - App impact of CrowdStrike detection
 description: Runs the security-ops-triage skill on a CrowdStrike detection problem and annotates it with App impact YES / NO / UNVERIFIED.
 type: STANDARD
 schemaVersion: 4
@@ -23,7 +18,7 @@ input:
   problem_id: ""
 trigger:
   eventTrigger:
-    isActive: false
+    isActive: true
     triggerConfiguration:
       type: davis-problem
       value:
@@ -45,7 +40,7 @@ tasks:
     predecessors: []
     input:
       script: |
-        // Shared with workflows/app-impact-on-detection.yaml: keep the two copies in step.
+        // Shared with dynatrace/workflows/app-impact-on-detection.yaml: keep the two copies in step.
         import { execution } from '@dynatrace-sdk/automation-utils';
         import { queryExecutionClient } from '@dynatrace-sdk/client-query';
         import { documentsClient } from '@dynatrace-sdk/client-document';
@@ -159,7 +154,7 @@ tasks:
     waitBefore: 60
     input:
       script: |
-        // Shared by the four workflows in workflows/: keep the copies in step.
+        // Shared by the four workflows in dynatrace/workflows/: keep the copies in step.
         // Workflow A matches findings to the problem's namespaces, Workflow B to the detection's containers.
         // Findings carry the node name but not the pod: container_id (in the raw event) is resolved to
         // namespace and pod through Smartscape. The raw command line is left out on purpose.
@@ -266,53 +261,3 @@ tasks:
       annotationSource: CrowdStrike app impact check
       eventName: App impact check - result
       eventDescription: '{{ result("triage")["text"] }}'
-  get_error_details:
-    name: get_error_details
-    action: dynatrace.automations:run-javascript
-    description: Read why the triage step produced no answer
-    position: { x: 1, y: 5 }
-    predecessors: [triage]
-    conditions:
-      states:
-        triage: ANY
-      custom: '{{ (result("triage")["text"] | default("") | trim | length) == 0 or "maximum number of tool calls" in (result("triage")["text"] | default("")) }}'
-    input:
-      script: |
-        import { executionsClient } from '@dynatrace-sdk/client-automation';
-        export default async function ({ execution_id }) {
-          const task = await executionsClient.getTaskExecution({ executionId: execution_id, id: 'triage' });
-          const text = task.result?.text ?? '';
-          if (task.stateInfo) return task.errorReason ? `${task.errorReason}: ${task.stateInfo}` : task.stateInfo;
-          if (text.includes('maximum number of tool calls')) return 'The AI step reached the 20-tool-call limit before finishing';
-          if (!text.trim()) return 'The AI step finished but returned no text';
-          return 'Unknown error';
-        }
-  error_annotation:
-    name: error_annotation
-    action: dynatrace.davis.problems:annotate-and-link
-    description: Replace the placeholder with the failure reason
-    position: { x: 1, y: 6 }
-    predecessors: [get_error_details]
-    conditions:
-      states:
-        get_error_details: OK
-    input:
-      problemId: '{{ result("context")["problemId"] }}'
-      annotationId: '{{ result("context")["problemId"] }}-app-impact'
-      annotationSource: CrowdStrike app impact check
-      eventName: App impact check - failed
-      eventDescription: "❌ **App impact check could not finish**\n\n**Reason:** {{ result(\"get_error_details\") }}"
-  propagate_failure:
-    name: propagate_failure
-    action: dynatrace.automations:run-javascript
-    description: Fail the execution so a failed check shows as ERROR, not SUCCESS
-    position: { x: 1, y: 7 }
-    predecessors: [error_annotation]
-    conditions:
-      states:
-        error_annotation: OK
-    input:
-      script: |
-        export default async function () {
-          throw new Error('App impact check failed - the reason is posted on the problem.');
-        }

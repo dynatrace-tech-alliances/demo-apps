@@ -1,8 +1,8 @@
 # Workflow A: on a Davis problem in the demo namespaces, decide whether SecOps must be engaged,
 # using the security-ops-triage Knowledge Base skill, and post the answer as a problem comment.
 #
-# Created in tfi57463 with:  dtctl create workflow -f workflows/security-triage-on-problem.yaml  (remove the id: line for a new tenant)
-# Update:  dtctl apply -f workflows/security-triage-on-problem.yaml   (after adding the id: line)
+# Created in tfi57463 with:  dtctl create workflow -f dynatrace/workflows/security-triage-on-problem.yaml  (remove the id: line for a new tenant)
+# Update:  dtctl apply -f dynatrace/workflows/security-triage-on-problem.yaml   (after adding the id: line)
 # Demo version: no error path (see security-triage-on-problem-with-error-handling.yaml for the troubleshooting copy).
 # Test without the trigger:  dtctl exec workflow <id> --input '{"problem_id":"P-12345"}'
 id: 672ac1d9-13d1-4091-a2c3-81bfa5231bb2
@@ -41,7 +41,7 @@ tasks:
     predecessors: []
     input:
       script: |
-        // Shared with workflows/app-impact-on-detection.yaml: keep the two copies in step.
+        // Shared with dynatrace/workflows/app-impact-on-detection.yaml: keep the two copies in step.
         import { execution } from '@dynatrace-sdk/automation-utils';
         import { queryExecutionClient } from '@dynatrace-sdk/client-query';
         import { documentsClient } from '@dynatrace-sdk/client-document';
@@ -156,7 +156,7 @@ tasks:
     waitBefore: 180
     input:
       script: |
-        // Shared by the four workflows in workflows/: keep the copies in step.
+        // Shared by the four workflows in dynatrace/workflows/: keep the copies in step.
         // Workflow A matches findings to the problem's namespaces, Workflow B to the detection's containers.
         // Findings carry the node name but not the pod: container_id (in the raw event) is resolved to
         // namespace and pod through Smartscape. The raw command line is left out on purpose.

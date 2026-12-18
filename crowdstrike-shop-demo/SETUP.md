@@ -59,18 +59,33 @@ Medium alert. Menu names may differ in your console.
 
 Caution: it matches every file executed from `/tmp` on the scoped node, not only this demo.
 
+### Falcon dashboards
+
+Everything you import into Falcon is in [crowdstrike/](crowdstrike/). In Falcon open **Next-Gen SIEM >
+Dashboards**, choose **Import**, and select each YAML file in `crowdstrike/dashboards/`:
+
+- `ShopDemo-CrowdStrikeDetectionsReview.yaml`: detections and drift events for the shop scenarios (work in progress).
+- `Falcon-ContainmentNeighborhood.yaml`: after containment, what else is affected, with Dynatrace data
+  through Federated Search. Set up the connection first: see
+  [Falcon-ContainmentNeighborhood.md](crowdstrike/dashboards/Falcon-ContainmentNeighborhood.md).
+
+Importing a dashboard whose name already exists adds a copy with a number on the end (`...Review2`).
+Delete the old one first so the repo file stays the only version.
+
 ## 4. Dynatrace pieces
 
-**Dashboards.** In Dynatrace open **Dashboards**, choose **Upload**, and select each YAML file in `dashboards/`:
-`CrowdStrikeFalcon-SecurityAwareOperations.yaml` (Falcon detections correlated with Davis problems, services and logs)
-and `ShopDemo-CrowdStrikeDetectionsReview.yaml` (detections and drift events for the shop scenarios). Both are work in
-progress. They read the CrowdStrike findings that the extension ingests into `security.events`.
+Everything you upload into Dynatrace is in [dynatrace/](dynatrace/).
+
+**Dashboard.** In Dynatrace open **Dashboards**, choose **Upload**, and select
+`dynatrace/dashboards/CrowdStrikeFalcon-SecurityAwareOperations.yaml` (Falcon detections correlated with
+Davis problems, services and logs; work in progress). It reads the CrowdStrike findings that the
+extension ingests into `security.events`.
 
 **Dynatrace Assist skill.** Add `security-ops-triage` to the Knowledge Base: see
-[dynatrace-skills/README.md](dynatrace-skills/README.md) (build the zip, upload it).
+[dynatrace/skills/README.md](dynatrace/skills/README.md) (build the zip, upload it).
 
 **Agentic workflows (optional).** A CrowdStrike detection detector and two workflows that run the
-skill on every problem and comment the answer on it: see [workflows/README.md](workflows/README.md).
+skill on every problem and comment the answer on it: see [dynatrace/workflows/README.md](dynatrace/workflows/README.md).
 
 ### Optional: scheduled scenarios
 
@@ -78,12 +93,12 @@ To keep fresh problems and workflow comments in the tenant, run the scenarios on
 namespaces with Kubernetes CronJobs: see [runner/README.md](runner/README.md).
 
 If you build the shop on another node than `aks-nodepool1-14451415-vmss000000`, change that node name
-in two places: the `host.name` filter in `alerting/crowdstrike-detection-detector.yaml` and the
+in two places: the `host.name` filter in `dynatrace/alerting/crowdstrike-detection-detector.yaml` and the
 `NotIn` node rule in `runner/cronjobs.yaml`.
 
 ### Optional: Davis alert (opens a Dynatrace problem)
 
-`app/shop-failure-detector.json.template` is a static-threshold detector: failures above 30 per minute
+`dynatrace/alerting/shop-failure-detector.json.template` is a static-threshold detector: failures above 30 per minute
 for a few samples. Davis detectors must run as a **service user**, not a person, and that service
 user needs permission to read metrics and run analyzers. If the alert shows "Failure" with "unauthorized
 request" in Dynatrace system events, the service user lacks permissions. Ask your Dynatrace admin.

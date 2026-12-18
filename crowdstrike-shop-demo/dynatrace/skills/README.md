@@ -4,7 +4,7 @@ Skill files for Dynatrace Assist (Knowledge Base). They triage a security findin
 issue on Kubernetes using the CrowdStrike findings that the CrowdStrike extension ingests into
 `security.events`. They are the Dynatrace-side version of the local Claude Code triage skills (not part of this repo).
 The skill works on any Kubernetes cluster; the example prompts and names (`shop-api`, `security-demo`)
-come from the [shop demo](../README.md) one level up.
+come from the [shop demo](../../README.md).
 
 ## What is here
 

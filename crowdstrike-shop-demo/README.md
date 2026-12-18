@@ -53,4 +53,5 @@ The link between the tools is the pod: Falcon's `PodId` equals Dynatrace's `k8s.
 | [DEMO.md](DEMO.md) | The presenter narrative: what to run, where to look, what to say |
 | [SCENARIOS.md](SCENARIOS.md) | One picture per scenario: what runs, what goes wrong, what each tool sees |
 | [REFERENCE.md](REFERENCE.md) | How scenarios work, verification queries, troubleshooting, open items |
-| [dynatrace-skills/](dynatrace-skills/README.md) | Dynatrace Assist triage skill (Knowledge Base), with zip and upload steps |
+| [dynatrace/](dynatrace/) | Everything you upload into Dynatrace: dashboard, detectors ([alerting/](dynatrace/alerting/)), [workflows](dynatrace/workflows/README.md) and the Assist triage [skill](dynatrace/skills/README.md) |
+| [crowdstrike/](crowdstrike/) | Everything you import into Falcon: Next-Gen SIEM dashboards, including the [Federated Search dashboard](crowdstrike/dashboards/Falcon-ContainmentNeighborhood.md) |

@@ -1,6 +1,6 @@
 # Agentic workflows
 
-Two Dynatrace workflows run the [security-ops-triage](../dynatrace-skills/) skill on their own and
+Two Dynatrace workflows run the [security-ops-triage](../skills/) skill on their own and
 post the answer as a comment on the Davis problem, so whoever opens the problem already has it.
 
 | Workflow | Fires on | Answers | Comment starts with |
@@ -59,9 +59,9 @@ Notes:
 
 ## Set up
 
-1. **Skill:** upload the current `security-ops-triage.zip` ([dynatrace-skills/README.md](../dynatrace-skills/README.md)).
+1. **Skill:** upload the current `security-ops-triage.zip` ([skills/README.md](../skills/README.md)).
    The workflows read the skill from the Knowledge Base on every run, so a re-upload takes effect at once.
-2. **Detector:** `dtctl create anomaly-detector -f alerting/crowdstrike-detection-detector.yaml`.
+2. **Detector:** `dtctl create anomaly-detector -f dynatrace/alerting/crowdstrike-detection-detector.yaml`.
    Detectors run as a service user; set `executionSettings.actor` to yours. That service user's
    policy must allow Grail reads, not only settings, or the detector shows **Failure** (or stays
    **Pending**) and never opens a problem:
@@ -74,7 +74,7 @@ Notes:
    ALLOW storage:system:read;
    ALLOW davis:analyzers:read, davis:analyzers:execute;
    ```
-3. **Workflows:** `dtctl create workflow -f workflows/<file>.yaml` (delete the `id:` line first on a new
+3. **Workflows:** `dtctl create workflow -f dynatrace/workflows/<file>.yaml` (delete the `id:` line first on a new
    tenant). They are created with the trigger off.
 4. **Authorization (once per actor, UI only):** in **Workflows**, open **Settings > Authorization
    settings** and allow at least: `storage:events:read`, `storage:security.events:read`,

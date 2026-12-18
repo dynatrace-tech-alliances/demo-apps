@@ -10,7 +10,7 @@ customers?"
 ## Before you present
 
 - `./demo.sh up -y --node <node-name>`, then `./demo.sh status` and note the shop-api pod UID. Let it run healthy for at least an hour before the first scenario, ideally from the day before: Davis needs normal traffic on new services before it raises a failure-rate problem.
-- Open: Falcon **Next-Gen SIEM > Detections**, Dynatrace (the **Dashboards** from `dashboards/`, the **Problems** app, the **Kubernetes** app, service `shop-api`), and Dynatrace Assist.
+- Open: Falcon **Next-Gen SIEM > Detections**, Dynatrace (the dashboard from `dynatrace/dashboards/`, plus the Falcon dashboards from `crowdstrike/dashboards/` in **Next-Gen SIEM > Dashboards**, the **Problems** app, the **Kubernetes** app, service `shop-api`), and Dynatrace Assist.
 - Time zones: Falcon console times are local; Dynatrace and the scripts use UTC.
 - Run one scenario at a time, in the order and with the waits in [Run order and timing](#run-order-and-timing).
 - Dynatrace data lags 1 to 2 minutes. Use the wait for the talk track, and run the skill while the scenario is still going.
@@ -105,11 +105,11 @@ Sec ops: `/demo-falcon-triage` with the pasted alert, or Assist `triage security
 
 ## Review the results
 
-With the [agentic workflows](workflows/README.md) on, open each scenario's Davis problem in the
+With the [agentic workflows](dynatrace/workflows/README.md) on, open each scenario's Davis problem in the
 Problems app: the comment already holds the verdict (**SecOps: ENGAGE / CHECK / NOT NEEDED**, or
 **App impact: YES / NO** on the "CrowdStrike detection" problem that `drift` and `attack` raise).
 
-The dashboards in `dashboards/` cover all four scenarios: counts and severity over time, detections by host and technique,
+The dashboards in `dynatrace/dashboards/` and `crowdstrike/dashboards/` cover all four scenarios: counts and severity over time, detections by host and technique,
 the process tree, container drift events, and Davis problems on the same hosts. Use them after a run to compare scenarios.
 To query Dynatrace data from CrowdStrike, use **federated search** in the Falcon console.
 
