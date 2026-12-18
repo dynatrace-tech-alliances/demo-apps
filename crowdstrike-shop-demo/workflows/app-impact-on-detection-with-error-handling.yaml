@@ -188,11 +188,12 @@ tasks:
             ` sourceField:container_id, lookupField:container.id, fields:{k8s.namespace.name, k8s.pod.name}` +
             (byContainer ? ` | filter in(container_id, {${inSet(targets)}})` : ` | filter in(k8s.namespace.name, {${inSet(targets)}})`) +
             ` | dedup finding.id` +
-            ` | fields time = finding.time.created, severity = finding.severity, rule = toString(c[display_name]),` +
+            ` | fields activity = coalesce(toTimestamp(toString(c[timestamp])), finding.time.created),` +
+            ` created = finding.time.created, url = finding.url, severity = finding.severity, rule = toString(c[display_name]),` +
             ` tactic = toString(c[tactic]), technique = toString(c[technique]), file = toString(c[filename]),` +
             ` parent = toString(c[parent_details][filename]), action = toString(c[pattern_disposition_description]),` +
             ` namespace = k8s.namespace.name, pod = k8s.pod.name, host = host.name` +
-            ` | sort time desc | limit 30`;
+            ` | sort activity desc | limit 30`;
           let res;
           try {
             res = await queryExecutionClient.queryExecute({ body: { query, requestTimeoutMilliseconds: 60000, fetchTimeoutSeconds: 60 } });
@@ -200,16 +201,24 @@ tasks:
             throw new Error(`Findings query (storage:*:read) failed: ${e?.message ?? e}`);
           }
           const rows = res?.result?.records ?? [];
+          // Activity = when the command ran (raw timestamp); created = when CrowdStrike raised the
+          // detection, 1-8 minutes later. Compare the activity time with the failures.
+          const ts = (v) => String(v ?? '').replace(/\.\d+Z$/, 'Z');
           const lines = rows.map((r) =>
-            `- ${String(r.time).replace(/\.\d+Z$/, 'Z')} ${r.severity} ${r.rule} (${r.tactic} / ${r.technique}),` +
-            ` file ${r.file}, parent ${r.parent}, pod ${r.namespace ?? '?'}/${r.pod ?? '?'} on ${r.host}. Falcon action: ${r.action}`);
-          return { count: rows.length, text: rows.length ? lines.join('\n') : 'none' };
+            `- activity ${ts(r.activity)} (created ${ts(r.created)}) ${r.severity} ${r.rule} (${r.tactic} / ${r.technique}),` +
+            ` file ${r.file}, parent ${r.parent}, pod ${r.namespace ?? '?'}/${r.pod ?? '?'} on ${r.host}. Falcon action: ${r.action}.` +
+            (r.url ? ` Link: ${r.url}` : ''));
+          // Impact window: 5 minutes before the earliest activity. Impact that ended before it is unrelated.
+          const times = rows.map((r) => Date.parse(ts(r.activity))).filter((t) => !Number.isNaN(t));
+          const impactFrom = times.length ? new Date(Math.min(...times) - 5 * 60 * 1000).toISOString() : from;
+          return { count: rows.length, text: rows.length ? lines.join('\n') : 'none', impactFrom };
         }
   triage:
     name: triage
     action: dynatrace.davis.workflow.actions:prompt-agentic-ai
-    # The AI service sometimes refuses a run on security content; a fresh attempt usually passes.
-    retry: { count: 2, delay: 30, failedLoopIterationsOnly: false }
+    # The AI service refuses about 1 attempt in 3 ("I can't respond to this request"), on any content;
+    # a fresh attempt usually passes. 4 retries keep runs with no answer to about 0.5%.
+    retry: { count: 4, delay: 30, failedLoopIterationsOnly: false }
     description: Run the security-ops-triage skill from the detection
     position: { x: 0, y: 4 }
     predecessors: [findings]
@@ -221,12 +230,12 @@ tasks:
         Workflow mode.
         Problem {{ result("context")["problemId"] }} ("{{ result("context")["problemName"] }}") is a CrowdStrike detection, not an application symptom.
         Host: {{ result("context")["hosts"] }}. Container IDs: {{ result("context")["containers"] }}.
-        Detection window: {{ result("context")["windowFrom"] }} to {{ result("context")["windowTo"] }} (UTC). Check app impact from the window start onward.
+        Detection window: {{ result("context")["windowFrom"] }} to {{ result("context")["windowTo"] }} (UTC). Impact window: {{ result("findings")["impactFrom"] }} to now (UTC), from 5 minutes before the earliest finding's activity time. Only failures, slowdowns, availability issues and problems that are open in the impact window or ended after its start count as impact; a burst or problem that ended before it is earlier and unrelated (mention it in at most one line, it does not make the verdict YES).
         CrowdStrike findings on this container in the window ({{ result("findings")["count"] }}), most recent first:
         {{ result("findings")["text"] }}
-        These are the only CrowdStrike findings for this detection: describe them and do not query security.events for findings. Earlier findings on the same pod belong to other problems.
+        These are the only CrowdStrike findings for this detection: describe them and do not query security.events for findings. Earlier findings on the same pod belong to other problems. Each finding gives its activity time (when the command ran: compare this with the failures) and when CrowdStrike created it; put each finding's Link in the Open line.
         Use the security-ops-triage skill given in the supplementary context: follow its SKILL.md ("Detection start") and references exactly, starting from the finding on that host and container.
-        The question to answer: does this detection have application impact? Check for other open or recent problems, a high failure rate, slow response times and availability issues (restarts, evictions, not-ready pods) on the container's pod, workload and services, or on the host when no pod matches.
+        The question to answer: does this detection have application impact? Check for other problems open in the impact window, a high failure rate, slow response times and availability issues (restarts, evictions, not-ready pods) on the container's pod, workload and services, or on the host when no pod matches.
         Begin with the Workflow verdict line (App impact: YES, NO or UNVERIFIED) from the Output format reference, then the answer shape it defines.
       supplementary: '{{ result("context")["supplementary"] }}'
       instruction: |-

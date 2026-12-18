@@ -39,8 +39,10 @@ Start directly with the first headline, about 10 lines per issue:
     add the "check the CrowdStrike console" line from the Evidence rules.
 - Starting from a CrowdStrike detection (is the application affected?):
   - `**App impact: YES**`: a problem, raised failure rate or latency, or restarts, evictions or
-    not-ready pods on the finding's pod, workload or host in the window.
-  - `**App impact: NO**`: none of those ("SECURITY, no application impact yet", owner App Sec).
+    not-ready pods on the finding's pod, workload or host in the impact window (from 5 minutes
+    before the earliest finding's activity time). Impact that ended before it does not count.
+  - `**App impact: NO**`: none of those ("SECURITY, no application impact yet", owner App Sec),
+    even when the pod failed or was evicted earlier.
   - `**App impact: UNVERIFIED**`: Dynatrace has no telemetry for the pod or host.
 After the verdict, one line of at most 15 words saying why, then the normal answer shape.
 

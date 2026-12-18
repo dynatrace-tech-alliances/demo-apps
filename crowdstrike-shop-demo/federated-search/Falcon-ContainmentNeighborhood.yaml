@@ -1,0 +1,325 @@
+name: 'Shop demo: after containment - the neighborhood (Dynatrace Federated Search)'
+updateFrequency: never
+timeSelector: {}
+sharedTimeInterval:
+  enabled: false
+  isLive: false
+  start: 1d
+parameters:
+  Node:
+    label: Contained node
+    query: |-
+      #repo=detections rule.name=* host.hostname=*
+      | groupBy([host.hostname], function=count(as=detections), limit=100)
+      | short := replace("^aks-nodepool1-[0-9]+-", with="", field=host.hostname)
+      | node_label := format("%s (%s detections)", field=[short, detections])
+      | sort(host.hostname, order=asc)
+    timeInterval: 7d
+    useDashboardTimeIfSet: false
+    type: query
+    defaultValue: aks-nodepool1-14451415-vmss000000
+    width: 2
+    order: 0
+    valueField: host.hostname
+    labelField: node_label
+  PodId:
+    label: Pod name or Falcon PodId (* = all)
+    type: text
+    defaultValue: '*'
+    width: 2
+    order: 1
+widgets:
+  note-intro:
+    x: 0
+    y: 0
+    height: 4
+    width: 7
+    title: Contain first, then scope it
+    type: note
+    text: |-
+      ## A critical detection fired. You contained the host. Now what?
+
+      **Story 1 - contain the node.** Falcon says *what ran*. Dynatrace answers the next three questions from Grail, without leaving Falcon:
+      what did containment take down (pods, services), who was this node talking to on other hosts (the next places to check), and where else did the dropped binary run.
+
+      **Story 2 - contain the pod, not the node.** Start from Falcon's `PodId` (equal to Dynatrace `k8s.pod.uid`): Dynatrace shows who calls that pod. A small blast radius justifies killing the pod instead of isolating a node that serves a dozen services.
+
+      Tiles marked **[Falcon]** are native CQL and follow the tile time range. Tiles marked **[Dynatrace]** run DQL in Grail through `remoteTable()` and use Dynatrace's current topology (Smartscape).
+  panel-params:
+    x: 7
+    y: 0
+    height: 4
+    width: 5
+    title: Scope
+    type: parameterPanel
+    parameterIds:
+    - Node
+    - PodId
+  w-detections:
+    description: "Look for: which rules fired on this node, how often, and on how many pods. The same rule on many pods means the behavior repeats on every new pod (a dropped binary or a compromised image), not a one-off. Next: tile 2 shows which workloads those pods belong to."
+    x: 0
+    y: 4
+    height: 4
+    width: 5
+    title: '1. [Falcon] Detections on the contained node (24h)'
+    type: query
+    visualization: table-view
+    isLive: false
+    start: 1d
+    end: now
+    options:
+      cell-overflow: wrap-text
+      column-overflow: truncate
+      configured-columns: {}
+      row-numbers-enabled: false
+    queryString: |-
+      #repo=detections rule.name=* host.hostname=?Node
+      | tactic := getField("threat.tactic.name[0]")
+      | groupBy([rule.name, tactic], function=[count(as=events), count(PodId, distinct=true, as=pods), max(@timestamp, as=last_seen)])
+      | sort(last_seen, order=desc)
+      | formatTime(format="%Y-%m-%d %H:%M", field=last_seen, as=last_seen, timezone="UTC")
+  w-flagged-pods:
+    description: "Look for: which application each flagged pod belongs to. Falcon reports a PodId; Dynatrace turns it into namespace and workload, so you know which team owns it. An automation namespace (here demo-runner) points to tooling; an application workload (shop-api) is the real finding."
+    x: 5
+    y: 4
+    height: 4
+    width: 7
+    title: '2. [Falcon x Dynatrace] Which workloads is Falcon flagging? PodId resolved by Dynatrace (24h)'
+    type: query
+    visualization: table-view
+    isLive: false
+    start: 1d
+    end: now
+    options:
+      cell-overflow: wrap-text
+      column-overflow: truncate
+      configured-columns: {}
+      row-numbers-enabled: false
+    queryString: |-
+      remoteTable(name="dtPods", connection="Federated Search - Dynatrace NFR",
+        query="smartscapeNodes K8S_POD, from:now()-24h
+               | filter isNotNull(k8s.pod.uid)
+               | fields pod_uid = k8s.pod.uid, namespace = coalesce(k8s.namespace.name, \"-\"), pod = name,
+                        workload = coalesce(k8s.workload.name, \"-\"), node = coalesce(k8s.node.name, \"-\")")
+      | defineTable(name="falconPods",
+          query={ #repo=detections PodId=* rule.name=*
+                  | groupBy([PodId], function=[count(as=detection_events), collect([rule.name]), max(@timestamp, as=last_detection)]) },
+          include=[PodId, detection_events, rule.name, last_detection])
+      | readFile("dtPods")
+      | node=?Node
+      | match(table="falconPods", field=pod_uid, column=PodId, strict=true)
+      | splitString(field=rule.name, by="\n", as=rules)
+      | split(rules)
+      | groupBy([namespace, workload], function=[count(pod, distinct=true, as=flagged_pods), collect([rules]), max(last_detection, as=last_detection)])
+      | sort(last_detection, type=number, order=desc)
+      | formatTime(format="%Y-%m-%d %H:%M", field=last_detection, as=last_detection, timezone="UTC")
+  w-pods-on-node:
+    description: "Look for: everything that goes offline if you isolate this node. Namespaces you don't own (otel-demo, kube-system) are collateral: node containment hits other teams and the platform. Weigh this against containing only the pod (Story 2, tile 8)."
+    x: 0
+    y: 8
+    height: 4
+    width: 5
+    title: '3. [Dynatrace] Cost of containment: what runs on this node'
+    type: query
+    visualization: table-view
+    isLive: false
+    start: 1d
+    end: now
+    options:
+      cell-overflow: wrap-text
+      column-overflow: truncate
+      configured-columns: {}
+      row-numbers-enabled: false
+    queryString: |-
+      remoteTable(name="dtPodsOnNode", connection="Federated Search - Dynatrace NFR",
+        query="smartscapeNodes K8S_POD
+               | filter isNotNull(k8s.node.name)
+               | summarize pods = count(), workloads = toString(collectDistinct(coalesce(k8s.workload.name, name))),
+                   by:{node = k8s.node.name, namespace = coalesce(k8s.namespace.name, \"-\")}")
+      | readFile("dtPodsOnNode")
+      | node=?Node
+      | sort(pods, order=desc)
+      | select([namespace, pods, workloads])
+  w-services-on-node:
+    description: "Look for: services with a pod on this node, which lose capacity when it is isolated. Customer-facing services (frontend, payment) mean isolation has a business cost: tell their owners first, or prefer killing the pod."
+    x: 5
+    y: 8
+    height: 4
+    width: 7
+    title: '4. [Dynatrace] Services that lose capacity if this node is isolated'
+    type: query
+    visualization: table-view
+    isLive: false
+    start: 1d
+    end: now
+    options:
+      cell-overflow: wrap-text
+      column-overflow: truncate
+      configured-columns: {}
+      row-numbers-enabled: false
+    queryString: |-
+      remoteTable(name="dtSvc", connection="Federated Search - Dynatrace NFR",
+        query="smartscapeNodes K8S_POD
+               | filter isNotNull(k8s.node.name)
+               | fieldsAdd node = k8s.node.name, ns = coalesce(k8s.namespace.name, \"-\")
+               | traverse edgeTypes: {\"*\"}, targetTypes: {SERVICE}, direction: backward, fieldsKeep: {node, ns}
+               | fields node = toString(dt.traverse.history[-1][node]), namespace = toString(dt.traverse.history[-1][ns]), service = name
+               | dedup node, namespace, service
+               | summarize service_count = countDistinct(service), services = toString(collectDistinct(service)), by:{node, namespace}")
+      | readFile("dtSvc")
+      | node=?Node
+      | sort(service_count, order=desc)
+      | select([namespace, service_count, services])
+  w-outbound:
+    description: "Look for: the hosts and workloads this node opened connections to. These are where an attacker could move next. Data stores and brokers (kafka, opensearch, astronomy-db) are the most valuable targets: search Falcon for activity on those hosts after the detection time. Host processes (kubelet, node-exporter) are normal cluster traffic."
+    x: 0
+    y: 12
+    height: 5
+    width: 6
+    title: '5. [Dynatrace] Who this node talks to on other hosts (outbound) - check these next'
+    type: query
+    visualization: table-view
+    isLive: false
+    start: 1d
+    end: now
+    options:
+      cell-overflow: wrap-text
+      column-overflow: truncate
+      configured-columns: {}
+      row-numbers-enabled: false
+    queryString: |-
+      remoteTable(name="dtOut", connection="Federated Search - Dynatrace NFR",
+        query="smartscapeNodes PROCESS
+               | filter isNotNull(host.name)
+               | fieldsAdd from_node = host.name
+               | traverse edgeTypes: {calls}, targetTypes: {PROCESS}, direction: forward, fieldsKeep: {from_node}
+               | fields from_node = coalesce(toString(dt.traverse.history[-1][from_node]), \"-\"),
+                        peer_host = coalesce(host.name, \"-\"),
+                        peer_ns = coalesce(toString(process.metadata[KUBERNETES_NAMESPACE]), \"(host process)\"),
+                        peer_pod = coalesce(toString(process.metadata[KUBERNETES_FULL_POD_NAME]), name)
+               | filter peer_host != from_node
+               | summarize connections = count(), peer_pods = toString(collectDistinct(peer_pod)), by:{from_node, peer_host, peer_ns}")
+      | readFile("dtOut")
+      | from_node=?Node
+      | sort(connections, order=desc)
+      | select([peer_host, peer_ns, connections, peer_pods])
+  w-inbound:
+    description: "Look for: who connects into this node from other hosts. Expected callers are the app's own clients (shop-client) and cluster tooling. An unexpected caller may be how the attacker got in, so check its pod in Falcon too."
+    x: 6
+    y: 12
+    height: 5
+    width: 6
+    title: '6. [Dynatrace] Who calls into this node from other hosts (inbound)'
+    type: query
+    visualization: table-view
+    isLive: false
+    start: 1d
+    end: now
+    options:
+      cell-overflow: wrap-text
+      column-overflow: truncate
+      configured-columns: {}
+      row-numbers-enabled: false
+    queryString: |-
+      remoteTable(name="dtIn", connection="Federated Search - Dynatrace NFR",
+        query="smartscapeNodes PROCESS
+               | filter isNotNull(host.name)
+               | fieldsAdd to_node = host.name
+               | traverse edgeTypes: {calls}, targetTypes: {PROCESS}, direction: backward, fieldsKeep: {to_node}
+               | fields to_node = coalesce(toString(dt.traverse.history[-1][to_node]), \"-\"),
+                        peer_host = coalesce(host.name, \"-\"),
+                        peer_ns = coalesce(toString(process.metadata[KUBERNETES_NAMESPACE]), \"(host process)\"),
+                        peer_pod = coalesce(toString(process.metadata[KUBERNETES_FULL_POD_NAME]), name)
+               | filter peer_host != to_node
+               | summarize connections = count(), peer_pods = toString(collectDistinct(peer_pod)), by:{to_node, peer_host, peer_ns}")
+      | readFile("dtIn")
+      | to_node=?Node
+      | sort(connections, order=desc)
+      | select([peer_host, peer_ns, connections, peer_pods])
+  w-ioc-hunt:
+    description: "Look for: whether the dropped binary ran anywhere else. Dynatrace OneAgent records every process it sees, even short-lived ones, so this is a second, independent record. Several namespaces or many pods means the problem recurs or spreads (for example a compromised image or deployment), not a single pod."
+    x: 0
+    y: 17
+    height: 3
+    width: 12
+    title: '7. [Dynatrace] Where else did the dropped binary run? (svc-helper, xmrig - 7 days, all hosts)'
+    type: query
+    visualization: table-view
+    isLive: false
+    start: 1d
+    end: now
+    options:
+      cell-overflow: wrap-text
+      column-overflow: truncate
+      configured-columns: {}
+      row-numbers-enabled: false
+    queryString: |-
+      remoteTable(name="dtIoc", connection="Federated Search - Dynatrace NFR",
+        query="smartscapeNodes PROCESS, from:now()-7d
+               | filter startsWith(name, \"svc-helper\") or startsWith(name, \"xmrig\")
+               | fields namespace = coalesce(toString(process.metadata[KUBERNETES_NAMESPACE]), \"-\"),
+                        pod = coalesce(toString(process.metadata[KUBERNETES_FULL_POD_NAME]), \"-\"),
+                        started = lifetime[start]
+               | summarize runs = count(), pods = countDistinct(pod),
+                   first_seen = toString(min(started)), last_seen = toString(max(started)), by:{namespace}")
+      | readFile("dtIoc")
+      | sort(runs, order=desc)
+      | select([namespace, runs, pods, first_seen, last_seen])
+  note-story2:
+    x: 0
+    y: 20
+    height: 5
+    width: 3
+    title: 'Story 2: contain the pod, not the node'
+    type: note
+    text: |-
+      ### Contain the pod, not the node
+
+      Same detection, smaller move. For every pod Falcon flagged, Dynatrace lists the processes that call it, on any host.
+
+      If the only caller is the shop's own client, kill the pod and let Kubernetes replace it. Tiles 3 and 4 show what a node isolation would have cost instead.
+
+      Set **Pod name or Falcon PodId** to one pod to focus, for example a shop-api pod name from tile 8.
+  w-pod-callers:
+    description: "Look for: who calls each pod Falcon flagged. If the only callers are the app's own clients, the blast radius is small: kill the pod and let Kubernetes replace it instead of isolating the node (tiles 3 and 4 show that cost). Callers from other namespaces or hosts widen the scope: check them in Falcon."
+    x: 3
+    y: 20
+    height: 5
+    width: 9
+    title: '8. [Falcon x Dynatrace] Who calls each pod Falcon flagged (24h)'
+    type: query
+    visualization: table-view
+    isLive: false
+    start: 1d
+    end: now
+    options:
+      cell-overflow: wrap-text
+      column-overflow: truncate
+      configured-columns: {}
+      row-numbers-enabled: false
+    queryString: |-
+      remoteTable(name="dtCallers", connection="Federated Search - Dynatrace NFR",
+        query="smartscapeNodes PROCESS, from:now()-24h
+               | filter isNotNull(process.metadata[KUBERNETES_POD_UID])
+               | fieldsAdd target_pod_uid = toString(process.metadata[KUBERNETES_POD_UID]),
+                           target_ns = coalesce(toString(process.metadata[KUBERNETES_NAMESPACE]), \"-\"),
+                           target_pod = toString(process.metadata[KUBERNETES_FULL_POD_NAME])
+               | traverse edgeTypes: {calls}, targetTypes: {PROCESS}, direction: backward, fieldsKeep: {target_pod_uid, target_ns, target_pod}
+               | fields target_pod_uid = toString(dt.traverse.history[-1][target_pod_uid]),
+                        target_ns = toString(dt.traverse.history[-1][target_ns]),
+                        target_pod = toString(dt.traverse.history[-1][target_pod]),
+                        caller_host = coalesce(host.name, \"-\"),
+                        caller_ns = coalesce(toString(process.metadata[KUBERNETES_NAMESPACE]), \"(host process)\"),
+                        caller_pod = coalesce(toString(process.metadata[KUBERNETES_FULL_POD_NAME]), name)
+               | dedup target_pod_uid, caller_pod")
+      | defineTable(name="falconPods",
+          query={ #repo=detections PodId=* rule.name=*
+                  | groupBy([PodId], function=[collect([rule.name]), max(@timestamp, as=last_detection)]) },
+          include=[PodId, rule.name, last_detection])
+      | readFile("dtCallers")
+      | target_pod_uid=?PodId or target_pod=?PodId
+      | match(table="falconPods", field=target_pod_uid, column=PodId, strict=true)
+      | sort(last_detection, type=number, order=desc)
+      | formatTime(format="%Y-%m-%d %H:%M", field=last_detection, as=last_detection, timezone="UTC")
+      | select([last_detection, target_ns, target_pod, rule.name, caller_ns, caller_pod, caller_host, target_pod_uid])
+$schema: https://schemas.humio.com/dashboard/v0.24.0

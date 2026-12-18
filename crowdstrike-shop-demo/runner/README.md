@@ -4,12 +4,12 @@ Kubernetes CronJobs run `demo.sh` in both shop namespaces on a fixed cycle, so D
 fresh problems and workflow comments to show. No image to build: a stock `alpine/k8s` image runs
 `demo.sh`, mounted from a ConfigMap.
 
-| Scenario | security-demo (OpenTelemetry), Mon-Fri ET | security-demo-node (OneAgent), 15 min later | Expected comments |
+| Scenario | security-demo (OpenTelemetry), every day ET | security-demo-node (OneAgent), 15 min later | Expected comments |
 |---|---|---|---|
-| attack | 07:45, 09:45 … 17:45 | 08:00, 10:00 … 18:00 | A: SecOps ENGAGE, B: App impact YES |
-| drift | 08:15, 10:15 … 18:15 | 08:30, 10:30 … 18:30 | B: App impact NO |
-| degrade (300 s) | 08:45, 10:45 … 18:45 | 09:00, 11:00 … 17:00 | A: SecOps NOT NEEDED |
-| outage (300 s), then reset | 09:15, 11:15 … 17:15 | 09:30, 11:30 … 17:30 | A: SecOps CHECK |
+| attack | 01:45, 03:45 … 23:45 | 00:00, 02:00 … 22:00 | A: SecOps ENGAGE, B: App impact YES |
+| drift | 00:15, 02:15 … 22:15 | 00:30, 02:30 … 22:30 | B: App impact NO |
+| degrade (300 s) | 00:45, 02:45 … 22:45 | 01:00, 03:00 … 23:00 | A: SecOps NOT NEEDED |
+| outage (300 s), then reset | 01:15, 03:15 … 23:15 | 01:30, 03:30 … 23:30 | A: SecOps CHECK |
 
 Each namespace gets one scenario every 30 minutes, so the findings of one scenario are older than
 the next scenario's detection window. Change times in `cronjobs.yaml` (Kubernetes cron syntax, `timeZone`).
@@ -40,5 +40,5 @@ Nothing outside those two namespaces. Runner pods are excluded from OneAgent inj
 - Falcon also flags the runner itself (its bash, and kubectl when it sends the attack commands).
   The runner pods are kept off the demo node (`vmss000000`) and the CrowdStrike detector only watches
   that node, so the runner's own detections show in the Falcon console but raise no Dynatrace problem.
-- About 44 scenarios per weekday: expect a matching volume of Davis problems, workflow runs (AI) and
-  comments. Pause it when you do not need it.
+- 96 scenarios a day (48 per namespace), weekends included: expect a matching volume of Davis
+  problems, workflow runs (AI) and comments. Pause it when you do not need it.

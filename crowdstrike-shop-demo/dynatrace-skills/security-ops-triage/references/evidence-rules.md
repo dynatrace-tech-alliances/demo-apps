@@ -64,6 +64,10 @@ blames security on unrelated findings.
   minute after the failures began: SECURITY (likely), with application impact; "plausible cause".
 - Failures on pod A began at 13:49:57; the miner finding's activity time is 13:49:58 and CrowdStrike
   created it at 13:53:37: "plausible cause", "the command ran the same second the failures began".
+- Starting from a detection: pod A had a failure burst at 13:00-13:05 and the failure problem closed
+  at 13:18; the finding's activity time on pod A is 13:31 and pod A has no failures since 13:26:
+  "App impact: NO". The earlier burst gets at most one line ("an earlier failure burst at
+  13:00-13:05 ended before this activity"). The same applies to evictions that ended before 13:26.
 - Failures came from pod A; the only findings are on pod B on the same node: PERFORMANCE/APP, owner
   SRE, "no link found".
 - A High finding on pod C, and pod C serves no failing requests: SECURITY, no application impact yet.

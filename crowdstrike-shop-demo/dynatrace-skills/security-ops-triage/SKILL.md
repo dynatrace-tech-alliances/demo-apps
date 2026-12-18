@@ -92,16 +92,23 @@ fetch dt.davis.problems, from:-24h
 **Detection start.** A "CrowdStrike detection on {host}" problem is raised by an anomaly detector on
 the findings. It is not an application symptom: never count it as one. Its `host.name` and
 `container.id` are in the problem's Davis event (the workflow passes them in the supplementary
-context). Find the pod with the container lookup above, filtered on `container.id`; the window is
-30 minutes before the problem started until now. Then check, for that pod's namespace and
-workload (or, with no pod match, for the host):
-- open or recent Davis problems other than the detection itself:
+context). Find the pod with the container lookup above, filtered on `container.id`, looking back from 30
+minutes before the problem started. The **impact window** runs from 5 minutes before the earliest
+finding's activity time (see [Security findings](references/security-findings.md)) until now; in
+Workflow mode the prompt gives it. Only impact in that window counts: a failure burst, eviction or
+problem that ended before the impact window began is earlier and unrelated. Mention it in at most
+one line ("an earlier failure burst at 13:00-13:05 ended before this activity"); it never makes
+the verdict YES. Then check, in the impact window, for that pod's namespace and workload (or, with
+no pod match, for the host):
+- Davis problems other than the detection itself that are open, or ended after the impact window
+  began:
 
   ```dql
-  fetch dt.davis.problems, from:{window_start}
+  fetch dt.davis.problems, from:{impact_start}
   | filter not dt.davis.is_duplicate and not startsWith(event.name, "CrowdStrike detection")
   | filter in("{namespace}", k8s.namespace.name) or in("{host}", host.name)
   | dedup display_id
+  | filter event.status == "ACTIVE" or event.end >= toTimestamp("{impact_start}")
   | fields display_id, event.name, event.category, event.status, event.start, event.end, affected_entity_ids
   | sort event.start desc
   ```

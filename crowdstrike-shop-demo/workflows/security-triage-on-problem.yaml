@@ -185,11 +185,12 @@ tasks:
             ` sourceField:container_id, lookupField:container.id, fields:{k8s.namespace.name, k8s.pod.name}` +
             (byContainer ? ` | filter in(container_id, {${inSet(targets)}})` : ` | filter in(k8s.namespace.name, {${inSet(targets)}})`) +
             ` | dedup finding.id` +
-            ` | fields time = finding.time.created, severity = finding.severity, rule = toString(c[display_name]),` +
+            ` | fields activity = coalesce(toTimestamp(toString(c[timestamp])), finding.time.created),` +
+            ` created = finding.time.created, url = finding.url, severity = finding.severity, rule = toString(c[display_name]),` +
             ` tactic = toString(c[tactic]), technique = toString(c[technique]), file = toString(c[filename]),` +
             ` parent = toString(c[parent_details][filename]), action = toString(c[pattern_disposition_description]),` +
             ` namespace = k8s.namespace.name, pod = k8s.pod.name, host = host.name` +
-            ` | sort time desc | limit 30`;
+            ` | sort activity desc | limit 30`;
           let res;
           try {
             res = await queryExecutionClient.queryExecute({ body: { query, requestTimeoutMilliseconds: 60000, fetchTimeoutSeconds: 60 } });
@@ -197,16 +198,24 @@ tasks:
             throw new Error(`Findings query (storage:*:read) failed: ${e?.message ?? e}`);
           }
           const rows = res?.result?.records ?? [];
+          // Activity = when the command ran (raw timestamp); created = when CrowdStrike raised the
+          // detection, 1-8 minutes later. Compare the activity time with the failures.
+          const ts = (v) => String(v ?? '').replace(/\.\d+Z$/, 'Z');
           const lines = rows.map((r) =>
-            `- ${String(r.time).replace(/\.\d+Z$/, 'Z')} ${r.severity} ${r.rule} (${r.tactic} / ${r.technique}),` +
-            ` file ${r.file}, parent ${r.parent}, pod ${r.namespace ?? '?'}/${r.pod ?? '?'} on ${r.host}. Falcon action: ${r.action}`);
-          return { count: rows.length, text: rows.length ? lines.join('\n') : 'none' };
+            `- activity ${ts(r.activity)} (created ${ts(r.created)}) ${r.severity} ${r.rule} (${r.tactic} / ${r.technique}),` +
+            ` file ${r.file}, parent ${r.parent}, pod ${r.namespace ?? '?'}/${r.pod ?? '?'} on ${r.host}. Falcon action: ${r.action}.` +
+            (r.url ? ` Link: ${r.url}` : ''));
+          // Impact window: 5 minutes before the earliest activity. Impact that ended before it is unrelated.
+          const times = rows.map((r) => Date.parse(ts(r.activity))).filter((t) => !Number.isNaN(t));
+          const impactFrom = times.length ? new Date(Math.min(...times) - 5 * 60 * 1000).toISOString() : from;
+          return { count: rows.length, text: rows.length ? lines.join('\n') : 'none', impactFrom };
         }
   triage:
     name: triage
     action: dynatrace.davis.workflow.actions:prompt-agentic-ai
-    # The AI service sometimes refuses a run on security content; a fresh attempt usually passes.
-    retry: { count: 2, delay: 30, failedLoopIterationsOnly: false }
+    # The AI service refuses about 1 attempt in 3 ("I can't respond to this request"), on any content;
+    # a fresh attempt usually passes. 4 retries keep runs with no answer to about 0.5%.
+    retry: { count: 4, delay: 30, failedLoopIterationsOnly: false }
     description: Run the security-ops-triage skill on the problem
     position: { x: 0, y: 4 }
     predecessors: [findings]
@@ -220,7 +229,7 @@ tasks:
         Problem window: {{ result("context")["windowFrom"] }} to {{ result("context")["windowTo"] }} (UTC).
         CrowdStrike findings on the pods of namespace {{ result("context")["namespaces"] }} in this window ({{ result("findings")["count"] }}), most recent first:
         {{ result("findings")["text"] }}
-        These are the only CrowdStrike findings for this problem: use them for the Security step and do not query security.events for findings. "none" means no CrowdStrike activity on these pods in the window; activity before the window belongs to earlier problems.
+        These are the only CrowdStrike findings for this problem: use them for the Security step and do not query security.events for findings. "none" means no CrowdStrike activity on these pods in the window; activity before the window belongs to earlier problems. Each finding gives its activity time (when the command ran: compare this with the failures) and when CrowdStrike created it; put each finding's Link in the Open line.
         The question to answer: does the security operations team need to be engaged for this problem?
         Begin with the Workflow verdict line (SecOps: ENGAGE, CHECK or NOT NEEDED) from the Output format reference, then the answer shape it defines.
       supplementary: '{{ result("context")["supplementary"] }}'
